@@ -44,6 +44,7 @@ local function doomLabel(g, text, color, y, h)
 	pcall(function() t.TextEditable = false end)
 	return f, t
 end
+pcall(function() if not game:IsLoaded() then game.Loaded:Wait() end; local P = game:GetService("Players"); while not P.LocalPlayer do task.wait(0.1) end end)
 local doomSplash = doomGui("DOOMV2_LOAD")
 local doomSplashFrame = doomLabel(doomSplash, "DOOM V2 carregando...", Color3.fromRGB(0, 230, 100), 6, 30)
 
@@ -139,6 +140,10 @@ local CFG = {
 	GuideCamera    = true,        -- camera segue o alvo durante o ataque
 	GuidePick      = "aim",       -- "aim" = mais perto da mira; "near" = mais perto de mim
 	GuideRange     = 300,
+	EyeEspDist     = 0,           -- ESP olhos: distancia maxima (0 = sem limite)
+	EyeEspHL       = true,        -- contorno brilhante nos olhos raros
+	EyeEspAlert    = true,        -- aviso (toast) quando um olho raro aparece
+	EyeKinds       = { rin = true, byak = true, mk = true, mke = true, sh = true, madara = true },   -- quais tipos o ESP mostra
 	AimOn          = false,       -- aimbot: todos os ataques guiados/mirados no alvo escolhido (nunca liga sozinho)
 	AimName        = "",          -- nome (ou parte) do jogador; vazio = jogador mais perto
 	GuideLead      = 0.10,        -- s de antecipacao do movimento do alvo
@@ -865,7 +870,7 @@ local function eyeCandidates()
 		out[#out + 1] = { inst = inst, part = part, name = name, ok = ok, why = why, rank = rank, needBag = need,
 			kind = kind, tomoe = tn, show = Core.eyeShow(kind, tn), label = kind and Core.eyeLabel(kind, tn) or name }
 	end
-	-- 1) prompts (corpo de player morto: "Sharingan · 1 tomoe" / "Precisa de uma bolsa para os olhos"): le o texto do proprio prompt
+	-- 1) prompts (corpo de player morto: "Sharingan - 1 tomoe" / "Precisa de uma bolsa para os olhos"): le o texto do proprio prompt
 	for _, e in ipairs(interactables()) do
 		local d = e.inst
 		if d.Parent then
@@ -1103,13 +1108,13 @@ end }
 local eesp = {}
 local function eespDrop(inst)
 	local o = eesp[inst]
-	if o then pcall(function() o.bb:Destroy() end); eesp[inst] = nil end
+	if o then pcall(function() o.bb:Destroy() end); if o.hl then pcall(function() o.hl:Destroy() end) end; eesp[inst] = nil end
 end
 function eespClear() for i in pairs(eesp) do eespDrop(i) end end
+Core.RARE = { rin = "[!!!] ", mke = "[!!!] ", mk = "[!!] ", madara = "[!!] ", byak = "[!] ", sh = "[!] " }
 def { id = "esp_eyes", label = "ESP olhos (todos, menos Sharingan 1-2 tomoes)", every = 1, stop = eespClear, step = function()
 	local seen, r = {}, root()
-	local list = {}
-	local shown = {}
+	local list, shown = {}, {}
 	for _, c in ipairs(eyeCandidates()) do
 		list[#list + 1] = c
 		if c.show and c.kind then shown[#shown + 1] = c end
@@ -1121,26 +1126,51 @@ def { id = "esp_eyes", label = "ESP olhos (todos, menos Sharingan 1-2 tomoes)", 
 		end
 		if not dup then list[#list + 1] = c end
 	end
+	local counts, nearest, nd = {}, nil, math.huge
 	for _, c in ipairs(list) do
-		if c.show and c.inst.Parent and c.part.Parent then
+		local kindOn = c.kind == nil or CFG.EyeKinds[c.kind] ~= false
+		local dist = r and (c.part.Position - r.Position).Magnitude or 0
+		if c.show and kindOn and c.inst.Parent and c.part.Parent and (CFG.EyeEspDist <= 0 or dist <= CFG.EyeEspDist) then
 			seen[c.inst] = true
+			counts[c.kind or "?"] = (counts[c.kind or "?"] or 0) + 1
+			if dist < nd then nd, nearest = dist, c end
+			local rare = c.kind == "rin" or c.kind == "mke" or c.kind == "mk" or c.kind == "madara"
+			local col = Core.eyeColor(c.kind, c.tomoe)
 			local o = eesp[c.inst]
 			if not o then
 				local bb = Instance.new("BillboardGui")
-				bb.Size = UDim2.fromOffset(210, 26); bb.AlwaysOnTop = true; bb.StudsOffset = Vector3.new(0, 2, 0)
+				bb.Size = rare and UDim2.fromOffset(260, 32) or UDim2.fromOffset(210, 26)
+				bb.AlwaysOnTop = true; bb.StudsOffset = Vector3.new(0, 2, 0)
 				bb.Adornee = c.part; bb.Parent = espHost() or c.part
 				local tl = Instance.new("TextLabel")
 				tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.TextScaled = true
-				tl.TextStrokeTransparency = 0; tl.Parent = bb
+				tl.Font = Enum.Font.GothamBold; tl.TextStrokeTransparency = 0; tl.Parent = bb
 				o = { bb = bb, tl = tl }; eesp[c.inst] = o
+				if rare and CFG.EyeEspAlert then note("Olho raro: " .. c.label .. " (" .. math.floor(dist) .. "m)") end
 			end
 			o.bb.Adornee = c.part
-			o.tl.TextColor3 = Core.eyeColor(c.kind, c.tomoe)
-			local dist = r and math.floor((c.part.Position - r.Position).Magnitude) or 0
-			o.tl.Text = c.label .. " " .. dist .. "m" .. ((c.needBag and hasBagNow and not hasBagNow()) and " [sem bolsa]" or "") .. ((eyeFailSkip and eyeFailSkip(c.inst)) and " [pulado]" or "")
+			o.tl.TextColor3 = col
+			o.tl.TextTransparency = (not rare and dist > 400) and 0.35 or 0
+			-- contorno brilhante so nos raros (liga/desliga em tempo real)
+			if rare and CFG.EyeEspHL then
+				if not o.hl then
+					pcall(function()
+						local hl = Instance.new("Highlight")
+						hl.FillTransparency = 0.6; hl.OutlineTransparency = 0
+						hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+						hl.Adornee = c.part; hl.Parent = espHost() or c.part
+						o.hl = hl
+					end)
+				end
+				if o.hl then o.hl.FillColor = col; o.hl.OutlineColor = col; o.hl.Adornee = c.part end
+			elseif o.hl then pcall(function() o.hl:Destroy() end); o.hl = nil end
+			o.tl.Text = (Core.RARE[c.kind] or "") .. c.label .. " " .. math.floor(dist) .. "m"
+				.. ((c.needBag and hasBagNow and not hasBagNow()) and " [sem bolsa]" or "")
+				.. ((eyeFailSkip and eyeFailSkip(c.inst)) and " [pulado]" or "")
 		end
 	end
 	for i in pairs(eesp) do if not seen[i] then eespDrop(i) end end
+	Core.eyeSum = { counts = counts, nearest = nearest and (nearest.label .. " " .. math.floor(nd) .. "m") or nil, at = os.clock() }
 end }
 
 end
@@ -1158,8 +1188,8 @@ end
 ------------------------------------------------------------------ HUD / TELA DE VILAS / MODO (E)  (formatos vistos no video do jogo)
 -- tela "Escolha sua aldeia": 4 cartas (nome da vila, "Kage fulano", "Populacao N", selo SELECIONADO) + botao "Junte-se a <vila>"
 -- painel "Eu": cartas Atributo / Forca / Saude / Chakra / Altura / Cla / Rinnegan ("Nenhum" = sem)
--- em cima da cabeca: "vila · Kage" / "Nome Cla · Idade N" / "trabalho · altura"
--- rotulo do modo: "E  Sharingan + Byakugan" (sem tempo = pronto; com "· 59s" = ligado)
+-- em cima da cabeca: "vila - Kage" / "Nome Cla - Idade N" / "trabalho - altura"
+-- rotulo do modo: "E  Sharingan + Byakugan" (sem tempo = pronto; com "- 59s" = ligado)
 local HUD = {}
 local Spawn = { names = {}, kages = {}, dirty = false, on = false }
 local Mode = { on = false, at = 0 }
@@ -2779,7 +2809,7 @@ function Job.scanSeen()   -- aprende nomes de trabalho que aparecem em cima da c
 	end
 end
 function Job.current()
-	if not CFG.JobReader then   -- sem leitor: o trabalho aparece em cima da cabeca ("Coletora · 6'1")
+	if not CFG.JobReader then   -- sem leitor: o trabalho aparece em cima da cabeca ("Coletora - 6'1")
 		local ok, oh = pcall(HUD.overhead, LP)
 		return (ok and oh and oh.job) or nil
 	end
@@ -3247,7 +3277,7 @@ end
 local HttpService = game:GetService("HttpService")
 local CFG_FILE = "NinjaCiv_cfg.json"
 local PERSIST = { "Range", "PvpRange", "FlySpeed", "WalkSpeed", "JumpPower", "MinTomoe", "SmoothTP", "TPSpeed",
-	"TargetMode", "WantedGenes", "SpawnVillage", "GeneRare", "GeneStopRare", "GeneOpenKey", "GeneSettle", "GeneMax", "ModeEvery", "EyeCycle", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "TestStatus", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode", "EyeNear", "EyePick", "EspMinTomoe", "AimName", "SafeFlySpeed", "GeneMethod" }
+	"TargetMode", "WantedGenes", "SpawnVillage", "GeneRare", "GeneStopRare", "GeneOpenKey", "GeneSettle", "GeneMax", "ModeEvery", "EyeCycle", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "TestStatus", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode", "EyeNear", "EyePick", "EspMinTomoe", "AimName", "EyeEspDist", "EyeEspHL", "EyeEspAlert", "EyeKinds", "SafeFlySpeed", "GeneMethod" }
 local function saveCfg()
 	if not writefile then note("executor sem writefile"); return end
 	local t = {}
@@ -4194,6 +4224,22 @@ addSlider(pages.Mover, "Jump power", 50, 300, function() return CFG.JumpPower en
 -- Visual
 addHeader(pages.Visual, "Visual"); togglesFor("Visual")
 addSlider(pages.Visual, "Distancia max do ESP", 100, 5000, function() return CFG.ESPMaxDist end, function(v) CFG.ESPMaxDist = v end)
+addHeader(pages.Visual, "ESP olhos")
+addSlider(pages.Visual, "Olhos: distancia max (0 = sem limite)", 0, 5000, function() return CFG.EyeEspDist end, function(v) CFG.EyeEspDist = v end)
+addSwitch(pages.Visual, "Contorno brilhante nos olhos raros", function() return CFG.EyeEspHL end, function(v) CFG.EyeEspHL = v end)
+addSwitch(pages.Visual, "Avisar quando aparecer olho raro", function() return CFG.EyeEspAlert end, function(v) CFG.EyeEspAlert = v end)
+for _, k in ipairs({ { "rin", "Rinnegan" }, { "mke", "Mangekyo Eterno" }, { "mk", "Mangekyo" }, { "byak", "Byakugan" }, { "sh", "Sharingan (3 tomoes / sem numero)" }, { "madara", "Madara (boss)" } }) do
+	addSwitch(pages.Visual, "Mostrar " .. k[2], function() return CFG.EyeKinds[k[1]] ~= false end, function(v) CFG.EyeKinds[k[1]] = v end)
+end
+addButton(pages.Visual, "Resumo dos olhos no mapa", function()
+	local e = Core.eyeSum
+	if not e then note("ligue o ESP olhos primeiro"); return end
+	local names = { rin = "Rinnegan", mke = "Mang. Eterno", mk = "Mangekyo", byak = "Byakugan", sh = "Sharingan", madara = "Madara" }
+	local parts = {}
+	for k, n in pairs(e.counts) do parts[#parts + 1] = (names[k] or k) .. " x" .. n end
+	table.sort(parts)
+	note(#parts == 0 and "nenhum olho no mapa agora" or (table.concat(parts, ", ") .. (e.nearest and (" | mais perto: " .. e.nearest) or "")))
+end)
 -- Teleport
 addHeader(pages.Teleport, "Vilas")
 do
@@ -4623,7 +4669,7 @@ pcall(function()   -- tamanho que cabe na tela (celular tem pouca altura)
 	main.Size = UDim2.fromOffset(fw, fh)
 	main.Position = UDim2.fromOffset(small and 8 or 30, small and 6 or 70)
 end)
-note("Pronto. Nada liga sozinho. Botao vermelho ■ = PARAR TUDO.")
+note("Pronto. Nada liga sozinho. Botao vermelho X = PARAR TUDO.")
 
 end, function(e) return (debug and debug.traceback) and debug.traceback(tostring(e), 2) or tostring(e) end)
 
