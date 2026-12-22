@@ -91,7 +91,7 @@ local CFG = {
 		zabuza   = { on=true, boss={"zabuza"},            drop={"zabuza","kubikiri"} },
 	},
 	-- olhos
-	EyePatterns    = {"rinnegan","sharingan","mangekyo"},   -- heuristica
+	EyePatterns    = {"rinnegan","rinegan","sharingan","sharingam","mangekyo","mangekyou","manguekiou","byakugan","byakugam","kaleidoscope","caleidoscopio"},   -- heuristica
 	MinTomoe       = 2,           -- sharingan precisa ter "N tomoe" no nome >= isto
 	EyesFromMadara = true,        -- tambem ataca o boss madara procurando rinnegan
 	EyeLevelStep   = nil,         -- UNKNOWN: function() ... end (como upar sharingan)
@@ -139,6 +139,8 @@ local CFG = {
 	GuideCamera    = true,        -- camera segue o alvo durante o ataque
 	GuidePick      = "aim",       -- "aim" = mais perto da mira; "near" = mais perto de mim
 	GuideRange     = 300,
+	AimOn          = false,       -- aimbot: todos os ataques guiados/mirados no alvo escolhido (nunca liga sozinho)
+	AimName        = "",          -- nome (ou parte) do jogador; vazio = jogador mais perto
 	GuideLead      = 0.10,        -- s de antecipacao do movimento do alvo
 	AimCamera      = true,        -- vira a camera p/ o alvo ao atacar (jutsus/click precisam de mira)
 	AutoRelax      = true,        -- se nada casa no rigor atual, aceita nomes um pouco menos parecidos
@@ -178,6 +180,11 @@ local CFG = {
 	TargetMode     = "smart",     -- "smart" (pontuacao), "near" (mais perto) ou "lowhp" (menos vida)
 	Ignore         = {},          -- {["NomeDoPlayer"]=true} nunca atacar
 	SkipTeam       = false,       -- nao atacar quem esta no seu Team
+	SafeFlySpeed   = 14,          -- voo lento da aba Seguro (studs/s)
+	GeneMethod     = 0,           -- 0 = auto (comeca pela queda no void, que o servidor enxerga); 1 vida 0 | 2 estado Dead | 3 BreakJoints | 4 void
+	EspMinTomoe    = 3,           -- ESP de olhos: Sharingan com menos tomoes que isso nao aparece
+	EyeNear        = 150,         -- studs: olhos dentro desse raio vem primeiro; se nao houver, vai nos mais longes
+	EyePick        = "key",       -- "key" = segura a tecla do botao (E) | "fire" = dispara o botao | "wait" = fica parado e espera voce pegar
 	ErrStop        = 12,          -- erros seguidos de uma funcao ate ela ser desligada sozinha (registro em Debug)
 	FarmCooldown   = 1.5,         -- s ate repetir o mesmo no de recurso
 	Hotkeys        = { fly = "F", noclip = "N", kill = "K", god = "G", esp = "V" },
@@ -197,8 +204,15 @@ local function hum(c) c = c or LP.Character; return c and c:FindFirstChildOfClas
 local function alive(c) local h = hum(c); return h ~= nil and h.Health > 0 end
 
 local TweenService = game:GetService("TweenService")
+CFG.tpS = { n = 0, skip = 0 }   -- contagem de teleportes feitos / evitados (aparece em Desempenho)
 local function tpTo(cf)
 	local r = root(); if not r then return end
+	local st, now = CFG.tpS, os.clock()
+	-- so teleporta quando precisa: ja esta no lugar, ou acabou de ir para esse mesmo ponto
+	if (cf.Position - r.Position).Magnitude < 5 or (st.pos and now - st.at < 1.5 and (st.pos - cf.Position).Magnitude < 3) then
+		st.skip += 1; return false
+	end
+	st.n += 1; st.pos, st.at = cf.Position, now
 	if CFG.SmoothTP then
 		local d = (cf.Position - r.Position).Magnitude
 		local tw = TweenService:Create(r, TweenInfo.new(math.max(d / CFG.TPSpeed, 0.05), Enum.EasingStyle.Linear), { CFrame = cf })
@@ -206,6 +220,7 @@ local function tpTo(cf)
 	else
 		r.CFrame = cf
 	end
+	return true
 end
 
 -- Comparacao inteligente de nomes: sem acento/maiuscula/CamelCase, sinonimos, erros de digitacao e palavras parecidas
@@ -573,7 +588,10 @@ local function attack(target)
 	local ready = now - lastAtk >= CFG.AttackInterval
 	local ug = CFG.UndergroundAttack and UG.surface ~= nil
 	if ug then
-		if not ready then UG.hide(tr); return end
+		if not ready then
+			if CFG.AttackInterval - (now - lastAtk) >= 0.7 then UG.hide(tr) end   -- espera curta: fica onde esta; so some se a espera for longa
+			return
+		end
 		UG.surface(tr)
 	else
 		local pos = tr.Position - tr.CFrame.LookVector * CFG.NearDist
@@ -734,22 +752,89 @@ local function ageOf(p)
 end
 
 -- prioridade: 1 rinnegan, 2 mangekyo eterno, 3 mangekyo, 4 sharingan 3 tomoe, 5 sharingan 2 tomoe, 6 1 tomoe
-local KW = { rin = { "rinnegan", "rinne" }, mk = { "mangekyo", "kaleidoscope" }, et = { "eternal" }, sh = { "sharingan" } }
+local KW = {
+	rin = { "rinnegan", "rinegan", "rinnegam", "rinne", "rine gan", "samsara eye" },
+	byak = { "byakugan", "byakugam", "biakugan", "byakuga", "white eye", "olho branco" },
+	mk = { "mangekyo", "mangekyou", "manguekiou", "manguekyo", "mangekyu", "magekyo", "kaleidoscope", "caleidoscopio", "kaleidoscopio" },
+	et = { "eternal", "eterno", "eterna", "eternity" },
+	sh = { "sharingan", "sharingam", "xaringan", "charingan", "sharigan", "sharingans" },
+}
 local TOMOEN = { one = 1, um = 1, uma = 1, two = 2, dois = 2, duas = 2, three = 3, tres = 3 }
 local function eyeStatus(name)
-	if smartScore(name, KW.rin) >= 0.8 then return true, "", 1 end
-	if smartScore(name, KW.mk) >= 0.8 then
-		if string.find(normName(name), "etern", 1, true) then return true, "", 2 end
+	if Core.has(name, KW.rin) then return true, "", 1 end
+	if Core.has(name, KW.mk) then
+		if string.find(Core.eyeNorm(name), "etern", 1, true) then return true, "", 2 end
 		return true, "", 3
 	end
-	if smartScore(name, KW.sh) >= 0.8 then
-		local ln = normName(name)
-		local n = tonumber(string.match(ln, "(%d)%s*tomo")) or tonumber(string.match(ln, "tomo%a*%s*(%d)")) or TOMOEN[string.match(ln, "(%a+)%s+tomo") or ""]
+	if Core.has(name, KW.sh) then
+		local n = Core.tomoeOf(name)
 		if not n then return false, "tomoe ?", nil end   -- sem numero no nome = desconhecido = recusa
 		if n < CFG.MinTomoe then return false, n .. " tomoe", nil end
 		return true, "", (n >= 3) and 4 or ((n == 2) and 5 or 6)
 	end
 	return false, "nao reconhecido", nil
+end
+
+-- classificacao para o ESP de olhos (nomes em ingles, portugues ou mal traduzidos): kind = rin | byak | mke | mk | sh, tomoe (ou nil)
+local EYE_STEMS = { "shar", "xar", "chari", "rinn", "rine", "mang", "magek", "bya", "biak", "kale", "calei", "tomo" }
+Core.LEET = { ["0"] = "o", ["1"] = "i", ["3"] = "e", ["4"] = "a", ["5"] = "s" }
+function Core.eyeNorm(name)   -- tolera numeros: "R1nnegan", "Sh4ringan", "Sharingan3", "3Tomoe", "Sharingan_Lv3"
+	local ln = normName(name)
+	for _ = 1, 2 do ln = string.gsub(ln, "(%a)([01345])(%a)", function(a, d, c) return a .. Core.LEET[d] .. c end) end
+	ln = string.gsub(ln, "(%a)(%d)", "%1 %2")
+	ln = string.gsub(ln, "(%d)(%a)", "%1 %2")
+	return ln
+end
+function Core.has(name, pats)
+	return smartScore(name, pats) >= 0.8 or (string.find(name, "%d") ~= nil and smartScore(Core.eyeNorm(name), pats) >= 0.8)
+end
+function Core.eyeQuick(name)   -- filtro barato antes da comparacao fuzzy (usado ao varrer o Workspace inteiro)
+	local l = string.lower(name)
+	if string.find(l, "%d") then l = Core.eyeNorm(name) end
+	for _, st in ipairs(EYE_STEMS) do if string.find(l, st, 1, true) then return true end end
+	return false
+end
+Core.ROMAN = { i = 1, ii = 2, iii = 3 }
+function Core.tomoeOf(name)   -- numero de tomoes, ou nil se o nome nao diz
+	local ln = Core.eyeNorm(name)
+	local n = tonumber(string.match(ln, "(%d)%s*tomo")) or tonumber(string.match(ln, "tomo%a*%s*[x#]?%s*(%d)%f[%D]"))
+	if n then return n end
+	local w = string.match(ln, "(%a+)%s+tomo")
+	if w and (TOMOEN[w] or Core.ROMAN[w]) then return TOMOEN[w] or Core.ROMAN[w] end
+	if string.find(ln, "tomo", 1, true) and (string.find(ln, "tri", 1, true) or string.find(ln, "triple", 1, true)) then return 3 end
+	-- numero solto no nome ("Sharingan 3", "Sharingan Lv 3", "Sharingan x3", "Sharingan III"): 1 a 3, ignora IDs grandes
+	local cand
+	for d in string.gmatch(ln, "%f[%d](%d+)%f[%D]") do
+		local v = tonumber(d)
+		if #d == 1 and v and v >= 1 and v <= 3 then cand = cand or v end
+	end
+	if cand then return cand end
+	return Core.ROMAN[string.match(ln, "%f[%a](i+)%f[%A]%s*$") or ""] or Core.ROMAN[string.match(ln, "sharingan%s+(i+)%f[%A]") or ""]
+end
+function Core.eyeKind(name)
+	if type(name) ~= "string" or name == "" or #name > 120 then return nil end
+	local ln = Core.eyeNorm(name)
+	if Core.has(name, KW.rin) then return "rin" end
+	if Core.has(name, KW.byak) then return "byak" end
+	if Core.has(name, KW.mk) then return string.find(ln, "etern", 1, true) and "mke" or "mk" end
+	if Core.has(name, KW.sh) then return "sh", Core.tomoeOf(name) end
+	return nil
+end
+local EYE_LABEL = { rin = "Rinnegan", byak = "Byakugan", mk = "Mangekyo", mke = "Mangekyo Eterno" }
+function Core.eyeLabel(kind, n)
+	if kind == "sh" then return "Sharingan " .. (n and (n .. " tomoe") or "? tomoe") end
+	return EYE_LABEL[kind] or tostring(kind)
+end
+function Core.eyeShow(kind, n)   -- o ESP mostra tudo, menos Sharingan de 1 e 2 tomoes (CFG.EspMinTomoe)
+	if not kind then return false end
+	if kind == "sh" and n and n < (CFG.EspMinTomoe or 3) then return false end
+	return true
+end
+local EYE_COLOR = { rin = Color3.fromRGB(190, 110, 255), byak = Color3.fromRGB(200, 230, 255), mk = Color3.fromRGB(255, 90, 90),
+	mke = Color3.fromRGB(255, 40, 80), sh = Color3.fromRGB(80, 255, 140), madara = Color3.fromRGB(255, 200, 60) }
+function Core.eyeColor(kind, n)
+	if kind == "sh" and not n then return Color3.fromRGB(255, 170, 60) end   -- numero de tomoes desconhecido
+	return EYE_COLOR[kind] or Color3.fromRGB(255, 255, 255)
 end
 
 -- olhos caidos no mapa: Tools, prompts/cliques e Parts/Models cujo nome casa com CFG.EyePatterns
@@ -776,29 +861,38 @@ local function eyeCandidates()
 		end
 		seen[inst] = true; seenPart[part] = true
 		local ok, why, rank = eyeStatus(name)
-		out[#out + 1] = { inst = inst, part = part, name = name, ok = ok, why = why, rank = rank, needBag = need }
+		local kind, tn = Core.eyeKind(name)
+		out[#out + 1] = { inst = inst, part = part, name = name, ok = ok, why = why, rank = rank, needBag = need,
+			kind = kind, tomoe = tn, show = Core.eyeShow(kind, tn), label = kind and Core.eyeLabel(kind, tn) or name }
 	end
 	-- 1) prompts (corpo de player morto: "Sharingan · 1 tomoe" / "Precisa de uma bolsa para os olhos"): le o texto do proprio prompt
 	for _, e in ipairs(interactables()) do
 		local d = e.inst
 		if d.Parent then
-			if d:IsA("ProximityPrompt") and d.ObjectText ~= "" and matchAny(d.ObjectText, CFG.EyePatterns) then
+			if d:IsA("ProximityPrompt") and d.ObjectText ~= "" and (matchAny(d.ObjectText, CFG.EyePatterns) or Core.eyeKind(d.ObjectText)) then
 				local need = matchAny(d.ActionText, CFG.EyeBagPattern) or smartScore(d.ActionText, { "precisa bolsa", "needs bag", "need bag" }) >= 0.8
 				add(d, d.ObjectText, true, need and true or false)
-			elseif not d:IsA("ProximityPrompt") and matchAny(e.label, CFG.EyePatterns) then
+			elseif not d:IsA("ProximityPrompt") and (matchAny(e.label, CFG.EyePatterns) or Core.eyeKind(e.label)) then
 				add(d, e.label, true, false)
 			end
 		end
 	end
 	-- 2) Tools soltas no chao
 	for _, d in ipairs(toolDrops()) do
-		if d.Parent and matchAny(d.Name, CFG.EyePatterns) then add(d, d.Name) end
+		if d.Parent and (matchAny(d.Name, CFG.EyePatterns) or Core.eyeKind(d.Name)) then add(d, d.Name) end
 	end
 	-- 3) Parts/Models com o nome do olho (so se nada acima cobriu a mesma peca)
 	if os.clock() - (Core.partAt or -99) > 6 then   -- varrer o Workspace inteiro e caro: so a cada 6s
-		Core.partAt = os.clock(); Core.partList = {}
+		Core.partAt = os.clock(); Core.partList = {}; Core.madaraList = {}
 		for _, d in ipairs(Workspace:GetDescendants()) do
-			if (d:IsA("BasePart") or d:IsA("Model")) and matchAny(d.Name, CFG.EyePatterns)
+			if d:IsA("Model") and not Players:GetPlayerFromCharacter(d) then
+				if string.find(string.lower(d.Name), "madar", 1, true) then
+					Core.madaraList[#Core.madaraList + 1] = d
+				elseif #Core.madaraList < 60 and d:FindFirstChildOfClass("Humanoid") then
+					Core.madaraList[#Core.madaraList + 1] = d   -- boss / NPC / corpo: verificado pelo scanner de olhos
+				end
+			end
+			if (d:IsA("BasePart") or d:IsA("Model")) and Core.eyeQuick(d.Name) and Core.eyeKind(d.Name)
 				and not d:FindFirstAncestorOfClass("Tool") and not Players:GetPlayerFromCharacter(d)
 				and not (d:IsA("BasePart") and d.Parent and d.Parent:IsA("Model") and matchAny(d.Parent.Name, CFG.EyePatterns)) then
 				Core.partList[#Core.partList + 1] = d
@@ -814,17 +908,83 @@ end
 
 local eyeFail = setmetatable({}, { __mode = "k" })   -- olho que nao deu pra pegar: nao fica preso nele
 eyeFailSkip = function(i) local f = eyeFail[i]; return f and (f.skip or 0) > os.clock() end
-local function bestEye()
+function Core.scanEye(key, objs)   -- melhor olho achado em atributos, valores, ferramentas, prompts e textos de um jogador/boss/corpo
+	Core.pek = Core.pek or setmetatable({}, { __mode = "k" })
+	local e = Core.pek[key]
+	if e and os.clock() - e.t < 3 then return e.kind, e.n end
+	local PRI = { rin = 1, mke = 2, mk = 3, byak = 4, sh = 5 }
+	local bk, bn
+	local function chk(x)
+		if type(x) ~= "string" or #x > 100 then return end
+		local k, n = Core.eyeKind(x)
+		if k and Core.eyeShow(k, n) then
+			if not bk or PRI[k] < PRI[bk] or (k == bk and (n or 0) > (bn or 0)) then bk, bn = k, n end
+		end
+	end
+	for _, o in ipairs(objs) do
+		if o then
+			for k, v in pairs(o:GetAttributes()) do chk(k); chk(v) end
+			local n = 0
+			for _, d in ipairs(o:GetDescendants()) do
+				n += 1; if n > 500 then break end
+				if d:IsA("StringValue") then chk(d.Name); chk(d.Value)
+				elseif d:IsA("Tool") or d:IsA("Accessory") then chk(d.Name)
+				elseif d:IsA("ProximityPrompt") then chk(d.ObjectText); chk(d.ActionText)
+				elseif d:IsA("TextLabel") then chk(d.Text)
+				elseif d:IsA("BasePart") or d:IsA("Model") then chk(d.Name) end
+			end
+		end
+	end
+	Core.pek[key] = { t = os.clock(), kind = bk, n = bn }
+	return bk, bn
+end
+function Core.playerEyeKind(p) return Core.scanEye(p, { p, p.Character }) end
+function Core.eyeExtra()   -- entradas do ESP que nao sao itens soltos: jogadores vivos, corpos de jogadores mortos, bosses/NPCs e o Madara
+	local out = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local c = p.Character
+		if p ~= LP and c then
+			local pr = root(c) or c.PrimaryPart or c:FindFirstChildWhichIsA("BasePart")
+			if pr then
+				local k, n = Core.playerEyeKind(p)
+				if k then
+					out[#out + 1] = { inst = p, part = pr, kind = k, tomoe = n, show = true, extra = true,
+						label = Core.eyeLabel(k, n) .. " (" .. p.Name .. (alive(c) and "" or ", morto") .. ")" }
+				end
+			end
+		end
+	end
+	for _, m in ipairs(Core.madaraList or {}) do
+		local pr = m.Parent and (root(m) or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart"))
+		if pr then
+			local isMadara = string.find(string.lower(m.Name), "madar", 1, true) ~= nil
+			local k, n = Core.scanEye(m, { m })
+			if k then
+				out[#out + 1] = { inst = m, part = pr, kind = k, tomoe = n, show = true, extra = true,
+					label = Core.eyeLabel(k, n) .. " (" .. m.Name .. ")" }
+			elseif isMadara then
+				out[#out + 1] = { inst = m, part = pr, kind = "madara", show = true, extra = true, label = "Madara (olhos)" }
+			end
+		end
+	end
+	return out
+end
+local function bestEye()   -- olhos perto (CFG.EyeNear) primeiro; se nao houver nenhum perto, vai nos mais longes
 	local r = root(); if not r then return nil end
-	local best, br, bd
+	local nb, nr, nd, fb, fr, fd
 	for _, c in ipairs(eyeCandidates()) do
 		local ef = eyeFail[c.inst]
 		if c.ok and c.inst.Parent and not (ef and (ef.skip or 0) > os.clock()) then
 			local d = (c.part.Position - r.Position).Magnitude
-			if not br or c.rank < br or (c.rank == br and d < bd) then best, br, bd = c.inst, c.rank, d end
+			if d <= (CFG.EyeNear or 150) then
+				if not nr or c.rank < nr or (c.rank == nr and d < nd) then nb, nr, nd = c.inst, c.rank, d end
+			else
+				if not fr or c.rank < fr or (c.rank == fr and d < fd) then fb, fr, fd = c.inst, c.rank, d end
+			end
 		end
 	end
-	return best, br, bd
+	if nb then return nb, nr, nd end
+	return fb, fr, fd
 end
 
 ------------------------------------------------------------------ FEATURES
@@ -897,9 +1057,8 @@ def { id = "vacuum", label = "Coletar itens perto", every = 0.4,
 				local h = d:FindFirstChild("Handle") or d:FindFirstChildWhichIsA("BasePart")
 				if h and (h.Position - r.Position).Magnitude <= CFG.VacuumRadius then
 					if firetouchinterest then firetouchinterest(r, h, 0); firetouchinterest(r, h, 1)
-					else   -- sem firetouchinterest: encosta no item (teleporte curto) e volta
-						local back = r.CFrame
-						r.CFrame = h.CFrame; task.wait(0.05); r.CFrame = back
+					else   -- sem firetouchinterest: um unico salto ate o item mais perto (sem voltar), um item por passo
+						tpTo(h.CFrame + Vector3.new(0, 2, 0)); return
 					end
 				end
 			end
@@ -947,24 +1106,38 @@ local function eespDrop(inst)
 	if o then pcall(function() o.bb:Destroy() end); eesp[inst] = nil end
 end
 function eespClear() for i in pairs(eesp) do eespDrop(i) end end
-def { id = "esp_eyes", label = "ESP olhos caidos", every = 1, stop = eespClear, step = function()
+def { id = "esp_eyes", label = "ESP olhos (todos, menos Sharingan 1-2 tomoes)", every = 1, stop = eespClear, step = function()
 	local seen, r = {}, root()
+	local list = {}
+	local shown = {}
 	for _, c in ipairs(eyeCandidates()) do
-		if c.inst.Parent and c.part.Parent then
+		list[#list + 1] = c
+		if c.show and c.kind then shown[#shown + 1] = c end
+	end
+	for _, c in ipairs(Core.eyeExtra()) do
+		local dup = false
+		for _, o in ipairs(shown) do
+			if o.kind == c.kind and (o.part.Position - c.part.Position).Magnitude < 10 then dup = true; break end
+		end
+		if not dup then list[#list + 1] = c end
+	end
+	for _, c in ipairs(list) do
+		if c.show and c.inst.Parent and c.part.Parent then
 			seen[c.inst] = true
 			local o = eesp[c.inst]
 			if not o then
 				local bb = Instance.new("BillboardGui")
-				bb.Size = UDim2.fromOffset(190, 26); bb.AlwaysOnTop = true; bb.StudsOffset = Vector3.new(0, 2, 0)
+				bb.Size = UDim2.fromOffset(210, 26); bb.AlwaysOnTop = true; bb.StudsOffset = Vector3.new(0, 2, 0)
 				bb.Adornee = c.part; bb.Parent = espHost() or c.part
 				local tl = Instance.new("TextLabel")
 				tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.TextScaled = true
 				tl.TextStrokeTransparency = 0; tl.Parent = bb
 				o = { bb = bb, tl = tl }; eesp[c.inst] = o
 			end
-			o.tl.TextColor3 = c.ok and Color3.fromRGB(80, 255, 140) or Color3.fromRGB(255, 160, 60)
+			o.bb.Adornee = c.part
+			o.tl.TextColor3 = Core.eyeColor(c.kind, c.tomoe)
 			local dist = r and math.floor((c.part.Position - r.Position).Magnitude) or 0
-			o.tl.Text = c.name .. " " .. dist .. "m" .. (c.rank and (" #" .. c.rank) or "") .. (c.ok and "" or (" [" .. c.why .. "]")) .. ((c.needBag and hasBagNow and not hasBagNow()) and " [sem bolsa]" or "") .. ((eyeFailSkip and eyeFailSkip(c.inst)) and " [pulado]" or "")
+			o.tl.Text = c.label .. " " .. dist .. "m" .. ((c.needBag and hasBagNow and not hasBagNow()) and " [sem bolsa]" or "") .. ((eyeFailSkip and eyeFailSkip(c.inst)) and " [pulado]" or "")
 		end
 	end
 	for i in pairs(eesp) do if not seen[i] then eespDrop(i) end end
@@ -1502,10 +1675,24 @@ def { id = "autojutsu", label = "Auto jutsu (1-4) + modo (E)", every = 0.2,
 		end)
 	end }
 
-def { id = "god", label = "Vida infinita", every = 0.05, step = function()
+function Core.godBind()
+	if Core.godC then Core.godC:Disconnect(); Core.godC = nil end
 	local h = hum()
-	if h and h.Health > 0 and h.Health < h.MaxHealth then h.Health = h.MaxHealth end
-end }
+	Core.godH = h
+	if h then
+		Core.godC = h.HealthChanged:Connect(function(hp)   -- restaura na hora, sem esperar o proximo ciclo
+			if hp > 0 and hp < h.MaxHealth then h.Health = h.MaxHealth end
+		end)
+	end
+end
+def { id = "god", label = "Vida infinita", every = 0.05,
+	start = function() Core.godBind() end,
+	stop = function() if Core.godC then Core.godC:Disconnect(); Core.godC = nil end; Core.godH = nil end,
+	step = function()
+		local h = hum()
+		if h and h ~= Core.godH then Core.godBind() end   -- personagem novo
+		if h and h.Health > 0 and h.Health < h.MaxHealth then h.Health = h.MaxHealth end
+	end }
 
 -- voar
 local fly = {}
@@ -1524,7 +1711,8 @@ def { id = "fly", label = "Voar (WASD/Space/Ctrl)",
 			if UIS:IsKeyDown(Enum.KeyCode.A) then d -= cam.CFrame.RightVector end
 			if UIS:IsKeyDown(Enum.KeyCode.Space) then d += Vector3.yAxis end
 			if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then d -= Vector3.yAxis end
-			fly.bv.Velocity = d.Magnitude > 0 and d.Unit * CFG.FlySpeed or Vector3.zero
+			local want = d.Magnitude > 0 and d.Unit * (Core.flySlow and (CFG.SafeFlySpeed or 14) or CFG.FlySpeed) or Vector3.zero
+			fly.bv.Velocity = Core.flySlow and fly.bv.Velocity:Lerp(want, 0.12) or want   -- lento: acelera e freia suave
 			fly.bg.CFrame = cam.CFrame
 		end)
 	end,
@@ -1533,6 +1721,22 @@ def { id = "fly", label = "Voar (WASD/Space/Ctrl)",
 		if fly.bv then fly.bv:Destroy() end
 		if fly.bg then fly.bg:Destroy() end
 		fly = {}
+		Core.flySlow = false
+		-- parou no ar: desce devagar (so no eixo Y) ate tocar o chao, para nao levar dano de queda
+		local h, r = hum(), root()
+		if h and r and h.FloorMaterial == Enum.Material.Air then
+			local bv = Instance.new("BodyVelocity")
+			bv.MaxForce = Vector3.new(0, 1e9, 0); bv.Velocity = Vector3.new(0, -12, 0); bv.Parent = r
+			task.spawn(function()
+				local t0 = os.clock()
+				while bv.Parent and os.clock() - t0 < 20 do
+					task.wait(0.1)
+					local h2 = hum()
+					if not h2 or h2.FloorMaterial ~= Enum.Material.Air then break end
+				end
+				pcall(function() bv:Destroy() end)
+			end)
+		end
 	end }
 
 -- ESP players
@@ -1694,6 +1898,30 @@ local function ensureBag()   -- true = pode sair pegando olhos
 	return false
 end
 
+function Core.eyeGo(inst)   -- aproxima UMA vez (so se estiver fora do alcance do botao), depois fica parado e pega
+	local part = partFor(inst); local r = root()
+	if not (part and r) then return end
+	local isPrompt = inst:IsA("ProximityPrompt")
+	local reach = isPrompt and inst.MaxActivationDistance or 10
+	if (part.Position - r.Position).Magnitude > math.max(reach - 2, 4) then
+		tpTo(part.CFrame + Vector3.new(0, 3, 0)); task.wait(0.3)
+		r = root(); if not r then return end
+	end
+	local mode = CFG.EyePick or "key"
+	if mode == "wait" then return end   -- parado; o jogador pega
+	if isPrompt then
+		if (part.Position - r.Position).Magnitude > reach + 2 then return end   -- nao chegou: nao tenta
+		if mode == "key" then
+			local key = inst.KeyboardKeyCode
+			if key == Enum.KeyCode.Unknown then key = Enum.KeyCode.E end
+			local vim = game:GetService("VirtualInputManager")
+			pcall(function() vim:SendKeyEvent(true, key, false, game) end)
+			task.wait(math.max(inst.HoldDuration, 0.1) + 0.25)
+			pcall(function() vim:SendKeyEvent(false, key, false, game) end)   -- sempre solta a tecla
+		else act(inst) end
+	elseif inst:IsA("Tool") then pickup(inst)
+	else act(inst) end
+end
 def { id = "eyes", label = "Auto get olhos (prioridade)", every = 0.3, step = function()
 	if not ensureBag() then return end
 	local drop, dr, dd = bestEye()
@@ -1715,9 +1943,15 @@ def { id = "eyes", label = "Auto get olhos (prioridade)", every = 0.3, step = fu
 	end
 	if pl and (not dr or pr < dr or (pr == dr and pd < dd)) then attack(pl); return end
 	if drop then
-		pickup(drop)
 		local f = eyeFail[drop] or { n = 0 }
-		eyeFail[drop] = f; f.n += 1
+		eyeFail[drop] = f
+		if (CFG.EyePick or "key") == "wait" then   -- fica parado esperando voce pegar (60s, depois pula)
+			f.w = f.w or os.clock()
+			Core.eyeGo(drop)
+			if os.clock() - f.w > 60 and drop.Parent then f.w = nil; f.skip = os.clock() + 90; note("olho: ninguem pegou em 60s; pulo por 90s") end
+			return
+		end
+		Core.eyeGo(drop); f.n += 1
 		if f.n >= 4 and drop.Parent then   -- 4 tentativas e o olho continua la: pula por 90s e segue para o proximo
 			f.n = 0; f.skip = os.clock() + 90
 			note("olho: nao consegui pegar (" .. tostring(drop.Name) .. "); pulo por 90s")
@@ -1970,7 +2204,9 @@ function Genes.kill()
 	local h, c = hum(), LP.Character
 	if not (h and c) then return end
 	if CFG.RerollAction then pcall(CFG.RerollAction); return end
-	local m = Genes.method or 1
+	local m = Genes.method or ((CFG.GeneMethod or 0) > 0 and CFG.GeneMethod) or 4
+	Genes.method = m
+	Core.event("genes: matando (metodo " .. m .. ")")
 	if m == 1 then h.Health = 0
 	elseif m == 2 then pcall(function() h:ChangeState(Enum.HumanoidStateType.Dead) end)
 	elseif m == 3 then pcall(function() c:BreakJoints() end)
@@ -2002,7 +2238,18 @@ function Genes.step()
 	local c = LP.Character
 	if not (c and alive(c) and root(c)) then   -- morto / menu inicial
 		Genes.deadAt = Genes.deadAt or now
-		if Genes.st == "dying" then Genes.method = Genes.method or 1; Genes.okMethod = Genes.method end
+		if Genes.st == "dying" and Genes.killAt and now - Genes.killAt > 6 and c and c.Parent and now - (Genes.escAt or 0) > 3 and not Spawn.menuBtn() then
+			-- parece morto aqui, mas nenhum menu/tela de vilas apareceu: o servidor nao registrou a morte. Troca de metodo.
+			Genes.escAt = now
+			Genes.kills = (Genes.kills or 0) + 1
+			if Genes.kills > 8 then
+				note("genes: o servidor nao registra a morte com nenhum metodo (8 tentativas). Parei; escolha outro metodo ou configure CFG.RerollAction")
+				byId.genes.request_off = true; return
+			end
+			Genes.method = ((Genes.method or 4) % 4) + 1; Genes.killAt = now
+			Genes.status("morte so local; tentando metodo " .. Genes.method)
+			Genes.kill()
+		end
 		if now - Genes.deadAt > 1.5 and now - (Genes.menuAt or 0) > 3 then
 			local b = Spawn.menuBtn()
 			if b then
@@ -2029,7 +2276,7 @@ function Genes.step()
 				note("genes: o personagem nao morre com nenhum metodo (8 tentativas). Parei; configure CFG.RerollAction na aba Genes/Debug")
 				byId.genes.request_off = true; return
 			end
-			Genes.method = ((Genes.method or 1) % 4) + 1; Genes.killAt = now
+			Genes.method = ((Genes.method or 4) % 4) + 1; Genes.killAt = now
 			Genes.status("morte nao pegou, tentando metodo " .. Genes.method); Genes.kill()
 		end
 		return
@@ -2046,6 +2293,7 @@ function Genes.step()
 		end
 		return
 	end
+	if Genes.prevBlob == r.blob and now - Genes.bornAt < 8 then return end   -- igual ao da vida anterior logo apos nascer: pode ser painel velho, espera e le de novo
 	Genes.n += 1
 	Genes.last, Genes.src = r.blob, r.src
 	Genes.hist = Genes.hist or {}
@@ -2062,6 +2310,7 @@ function Genes.step()
 	end
 	if Genes.n >= (CFG.GeneMax or 1000) then note("genes: limite de tentativas"); byId.genes.request_off = true; return end
 	Genes.status(r.blob .. " (" .. r.src .. ") -> resetando")
+	Genes.prevBlob = r.blob
 	Genes.st, Genes.killAt = "dying", now
 	Genes.kill()
 end
@@ -2078,7 +2327,7 @@ def { id = "genes", label = "Auto good genes (morre e renasce)", every = 0.4,
 		Genes.armed = nil
 		return nil
 	end,
-	start = function() pcall(Spawn.watch); Genes.n = 0; Genes.st = "idle"; Genes.char = nil; Genes.clicks = 0; Genes.status("iniciando (le o gene da vida atual antes de matar)") end,
+	start = function() pcall(Spawn.watch); Genes.method = nil; Genes.prevBlob = nil; Genes.n = 0; Genes.st = "idle"; Genes.char = nil; Genes.clicks = 0; Genes.status("iniciando (le o gene da vida atual antes de matar)") end,
 	stop = function() Genes.status("parado") end,
 	step = Genes.step }
 end
@@ -2661,7 +2910,8 @@ function UG.surface(tr)
 	enter(r)
 	ug.last = os.clock(); ug.tok += 1
 	ug.surf = CFrame.lookAt(tr.Position - tr.CFrame.LookVector * CFG.NearDist, tr.Position)
-	r.CFrame = ug.surf
+	if (r.Position - ug.surf.Position).Magnitude > 4 then r.CFrame = ug.surf   -- ja esta no ponto: nao teleporta de novo
+	else CFG.tpS.skip += 1 end
 	if ug.bv then ug.bv.Velocity = Vector3.zero end
 end
 function UG.hide(tr)
@@ -2697,7 +2947,33 @@ do
 local mouse, mouseHooked, conn1, conn2
 function Guide.active()
 	local now = os.clock()
-	return Guide.on and ((CFG.GuideScript and now < Guide.winScript) or (CFG.GuideManual and now < Guide.winManual))
+	return Guide.on and (CFG.AimOn or (CFG.GuideScript and now < Guide.winScript) or (CFG.GuideManual and now < Guide.winManual))
+end
+function Guide.find()   -- jogador do aimbot: pelo nome (parcial, sem acento, tolera erro) ou o mais perto
+	local r = root(); if not r then return nil end
+	local q = normName(CFG.AimName or "")
+	local best, bs
+	for _, p in ipairs(Players:GetPlayers()) do
+		local c = p.Character
+		local tr = c and root(c)
+		if p ~= LP and tr and alive(c) then
+			local d = (tr.Position - r.Position).Magnitude
+			local sc
+			if q == "" then
+				if d <= CFG.GuideRange then sc = -d end
+			else
+				local a, b = normName(p.Name), normName(p.DisplayName)
+				if a == q or b == q then sc = 3
+				elseif string.find(a, q, 1, true) or string.find(b, q, 1, true) then sc = 2
+				else
+					local f = math.max(smartScore(p.Name, { CFG.AimName }), smartScore(p.DisplayName, { CFG.AimName }))
+					if f >= CFG.FuzzyMin then sc = f end
+				end
+			end
+			if sc and (not bs or sc > bs) then best, bs = c, sc end
+		end
+	end
+	return best
 end
 function Guide.pick()
 	local now = os.clock()
@@ -2705,6 +2981,14 @@ function Guide.pick()
 	Guide.tAt = now
 	local r, cam = root(), Workspace.CurrentCamera
 	if not (r and cam) then Guide.t = nil; return nil end
+	if CFG.AimOn then   -- aimbot: o alvo escolhido tem prioridade sobre qualquer outro
+		local t = Guide.find()
+		Guide.t = t
+		local tr = t and root(t)
+		if tr then Guide.aim, Guide.part = tr.Position + tr.AssemblyLinearVelocity * CFG.GuideLead, tr
+		else Guide.aim, Guide.part = nil, nil end
+		return t
+	end
 	if now < Guide.winScript and Guide.force and alive(Guide.force) and root(Guide.force) then Guide.t = Guide.force; return Guide.t end
 	local best, bs
 	local look = cam.CFrame.LookVector
@@ -2779,7 +3063,7 @@ def { id = "guide", label = "Ataques teleguiados (jutsus e golpes)", every = 0.1
 			if hit then Guide.winManual = os.clock() + 0.7 end
 		end)
 		conn2 = RS.RenderStepped:Connect(function()
-			if CFG.GuideCamera and Guide.active() and Guide.aim then
+			if (CFG.GuideCamera or CFG.AimOn) and Guide.active() and Guide.aim then
 				local cam = Workspace.CurrentCamera
 				if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, Guide.aim) end
 			end
@@ -2963,7 +3247,7 @@ end
 local HttpService = game:GetService("HttpService")
 local CFG_FILE = "NinjaCiv_cfg.json"
 local PERSIST = { "Range", "PvpRange", "FlySpeed", "WalkSpeed", "JumpPower", "MinTomoe", "SmoothTP", "TPSpeed",
-	"TargetMode", "WantedGenes", "SpawnVillage", "GeneRare", "GeneStopRare", "GeneOpenKey", "GeneSettle", "GeneMax", "ModeEvery", "EyeCycle", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "TestStatus", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode" }
+	"TargetMode", "WantedGenes", "SpawnVillage", "GeneRare", "GeneStopRare", "GeneOpenKey", "GeneSettle", "GeneMax", "ModeEvery", "EyeCycle", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "TestStatus", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode", "EyeNear", "EyePick", "EspMinTomoe", "AimName", "SafeFlySpeed", "GeneMethod" }
 local function saveCfg()
 	if not writefile then note("executor sem writefile"); return end
 	local t = {}
@@ -3551,7 +3835,7 @@ end
 end
 
 -- tabs
-local TABS = { "Combate", "Farm", "Genes", "Mover", "Visual", "Teleport", "Guiado", "Legado", "Jobs", "Debug" }
+local TABS = { "Combate", "Farm", "Genes", "Mover", "Seguro", "Visual", "Teleport", "Guiado", "Legado", "Jobs", "Debug" }
 local tabOf = { god = "Combate", kill = "Combate", autojutsu = "Combate", stealth = "Combate", legacy = "Legado", retreat = "Combate", vacuum = "Farm", esp_item = "Visual", esp_eyes = "Visual", antifall = "Mover", macro = "Farm", pvp = "Combate", boss = "Combate",
 	farm_wood = "Farm", farm_stone = "Farm", farm_bone = "Farm", farm_rope = "Farm", farm_cloth = "Farm",
 	eyes = "Farm", eyelevel = "Farm", genes = "Genes", eyewatch = "Farm", guide = "Guiado",
@@ -3559,10 +3843,10 @@ local tabOf = { god = "Combate", kill = "Combate", autojutsu = "Combate", stealt
 	esp = "Visual", esp_npc = "Visual", fullbright = "Visual", antiafk = "Debug" }
 
 local tabBar = mk("Frame", { Size = UDim2.new(1, -16, 0, 58), Position = UDim2.fromOffset(8, 44), BackgroundTransparency = 1 }, main)
-mk("UIGridLayout", { CellSize = UDim2.new(1 / 5, -4, 0, 27), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, tabBar)
+mk("UIGridLayout", { CellSize = UDim2.new(1 / 6, -4, 0, 27), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, tabBar)
 local pages, tabBtns = {}, {}
 for _, name in ipairs(TABS) do
-	local b = mk("TextButton", { Size = UDim2.new(1 / 5, -4, 0, 27), BackgroundColor3 = T.panel, Text = name,
+	local b = mk("TextButton", { Size = UDim2.new(1 / 6, -4, 0, 27), BackgroundColor3 = T.panel, Text = name,
 		TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0, AutoButtonColor = false }, tabBar)
 	round(b, 7)
 	tabBtns[name] = b
@@ -3831,6 +4115,11 @@ addButton(pages.Genes, "Ler gene agora (sem matar)", function()
 		else note("nao consegui ler o gene (abra o painel Eu e tente de novo)") end
 	end)
 end)
+addButton(pages.Genes, "Metodo de morte: " .. ({ [0] = "auto (void primeiro)", "vida 0", "estado Dead", "BreakJoints", "queda no void" })[CFG.GeneMethod or 0] .. " (clique p/ alternar)", function(b)
+	CFG.GeneMethod = ((CFG.GeneMethod or 0) + 1) % 5
+	Genes.method = nil
+	b.Text = "Metodo de morte: " .. ({ [0] = "auto (void primeiro)", "vida 0", "estado Dead", "BreakJoints", "queda no void" })[CFG.GeneMethod] .. " (clique p/ alternar)"
+end)
 addButton(pages.Genes, "Copiar historico de genes (estatistica)", function()
 	local lines = { "tentativas: " .. tostring(Genes.n or 0) }
 	local arr = {}
@@ -3873,6 +4162,12 @@ addButton(pages.Farm, "Gravar acao (faca 1x em 6s)", function() learnMacro(6); r
 addSlider(pages.Farm, "Intervalo da acao (x0.1s)", 2, 100, function() return CFG.MacroInterval * 10 end,
 	function(v) CFG.MacroInterval = v / 10; byId.macro.every = v / 10 end)
 addButton(pages.Farm, "Gravar craft da bolsa de olhos (1x em 6s)", function() learnBag(6) end)
+addSlider(pages.Farm, "Olhos: raio 'perto' (studs)", 30, 500, function() return CFG.EyeNear end, function(v) CFG.EyeNear = v end)
+addButton(pages.Farm, "Pegar olho: " .. ({ key = "segura a tecla (E)", fire = "dispara o botao", wait = "fica parado e espera" })[CFG.EyePick or "key"] .. " (clique p/ alternar)", function(b)
+	local nx = { key = "fire", fire = "wait", wait = "key" }
+	CFG.EyePick = nx[CFG.EyePick or "key"] or "key"
+	b.Text = "Pegar olho: " .. ({ key = "segura a tecla (E)", fire = "dispara o botao", wait = "fica parado e espera" })[CFG.EyePick] .. " (clique p/ alternar)"
+end)
 addInput(pages.Farm, "Nome da bolsa de olhos", function() return listText(CFG.EyeBagPattern) end,
 	function(t) local l = csv(t); if #l > 0 then CFG.EyeBagPattern = l end end)
 addSlider(pages.Farm, "Raio coletar itens", 10, 200, function() return CFG.VacuumRadius end, function(v) CFG.VacuumRadius = v end)
@@ -3881,6 +4176,18 @@ addSlider(pages.Farm, "Min tomoe (sharingan)", 1, 3, function() return CFG.MinTo
 addHeader(pages.Mover, "Movimento"); togglesFor("Mover")
 addSwitch(pages.Mover, "Teleport suave (tween)", function() return CFG.SmoothTP end, function(v) CFG.SmoothTP = v end)
 addSlider(pages.Mover, "Velocidade do tween", 30, 400, function() return CFG.TPSpeed end, function(v) CFG.TPSpeed = v end)
+addHeader(pages.Seguro, "Sem dano + voo lento")
+addSwitch(pages.Seguro, "Nao tomar dano (vida infinita)", function() return byId.god.on end, function(v) setFeature(byId.god, v) end)
+addSwitch(pages.Seguro, "Voo lento (sem teleporte, WASD/Espaco/Ctrl)", function() return byId.fly.on and Core.flySlow == true end, function(v)
+	if v then
+		if byId.fly.on then setFeature(byId.fly, false) end
+		Core.flySlow = true
+		setFeature(byId.fly, true)
+	else setFeature(byId.fly, false) end
+end)
+addSlider(pages.Seguro, "Velocidade do voo lento (studs/s)", 4, 40, function() return CFG.SafeFlySpeed end, function(v) CFG.SafeFlySpeed = v end)
+addHeader(pages.Seguro, "Como funciona")
+addButton(pages.Seguro, "Voo = so velocidade (nunca teleporta); ao parar no ar desce devagar", function() end)
 addSlider(pages.Mover, "Velocidade voo", 10, 300, function() return CFG.FlySpeed end, function(v) CFG.FlySpeed = v end)
 addSlider(pages.Mover, "Walk speed", 16, 200, function() return CFG.WalkSpeed end, function(v) CFG.WalkSpeed = v end)
 addSlider(pages.Mover, "Jump power", 50, 300, function() return CFG.JumpPower end, function(v) CFG.JumpPower = v end)
@@ -4111,6 +4418,20 @@ addSwitch(pages.Combate, "Atacar de baixo da terra (sobe so p/ golpear)", functi
 	function(v) CFG.UndergroundAttack = v; if not v and UG.release then UG.release() end end)
 addSlider(pages.Combate, "Profundidade embaixo do alvo (studs)", 10, 120, function() return CFG.AttackDepth end, function(v) CFG.AttackDepth = v end)
 addSlider(pages.Combate, "Tempo em cima do alvo por golpe (ms)", 50, 300, function() return CFG.SurfaceTime * 1000 end, function(v) CFG.SurfaceTime = v / 1000 end)
+addHeader(pages.Guiado, "Aimbot")
+addSwitch(pages.Guiado, "Aimbot (todos os ataques miram no alvo abaixo)", function() return CFG.AimOn end, function(v)
+	CFG.AimOn = v
+	if v then
+		if not Guide.on then Guide.aimStarted = true; setFeature(byId.guide, true) end
+		Guide.tAt = 0; local t = Guide.find()
+		note(t and ("aimbot em: " .. t.Name) or "aimbot ligado, mas nenhum jogador encontrado")
+	elseif Guide.aimStarted then Guide.aimStarted = false; setFeature(byId.guide, false) end
+end)
+addInput(pages.Guiado, "Nome do jogador (vazio = o mais perto)", function() return CFG.AimName or "" end, function(v) CFG.AimName = v; Guide.tAt = 0 end)
+addButton(pages.Guiado, "Mostrar alvo do aimbot", function()
+	local t = Guide.find()
+	note(t and ("alvo: " .. t.Name) or "nenhum jogador encontrado (confira o nome / alcance)")
+end)
 addHeader(pages.Guiado, "Teleguiado: jutsus e golpes")
 addSwitch(pages.Guiado, "Quando o SCRIPT ataca", function() return CFG.GuideScript end, function(v) CFG.GuideScript = v end)
 addSwitch(pages.Guiado, "Quando EU uso jutsu/golpe (teclas e clique)", function() return CFG.GuideManual end, function(v) CFG.GuideManual = v end)
@@ -4194,6 +4515,7 @@ function Core.perfText()
 	for id, pf in pairs(Core.perf) do arr[#arr + 1] = { id, pf }; tot += pf.total end
 	table.sort(arr, function(a, b) return a[2].total > b[2].total end)
 	local L = { string.format("custo total dos passos: %.1f ms/s | fps %.0f | mem %.0f KB", tot / up * 1000, Core.fps, Core.mem()) }
+	L[#L + 1] = string.format("teleportes: %d feitos, %d evitados (ja no lugar / repetidos)", CFG.tpS.n, CFG.tpS.skip)
 	for _, e in ipairs(arr) do
 		local pf = e[2]
 		L[#L + 1] = string.format("%-13s passos/s=%.1f media=%.1fms max=%.1fms", e[1], pf.n / up, pf.total / math.max(pf.n, 1) * 1000, pf.max * 1000)
@@ -4263,7 +4585,7 @@ addButton(pages.Debug, "Carregar config", function() loadCfg(false) end)
 local function unload()
 	pcall(saveCfg)
 	for _, f in ipairs(features) do setFeature(f, false) end
-	logOn = false; learning = false; Spawn.on = false; Guide.on = false
+	logOn = false; learning = false; Spawn.on = false; Guide.on = false; CFG.AimOn = false
 	pcall(UG.release); Core.lock = {}
 	espClear(); nespClear(); iespClear(); eespClear()
 	for _, c in ipairs(conns) do c:Disconnect() end
@@ -4274,7 +4596,7 @@ local function unload()
 end
 local function panic()
 	for _, f in ipairs(features) do pcall(setFeature, f, false); f.request_off = false end
-	CFG.HuntEyes = false; CFG.GuideManual = false
+	CFG.AimOn = false; Guide.aimStarted = false; CFG.HuntEyes = false; CFG.GuideManual = false
 	Guide.on = false; logOn = false; learning = false; Spawn.on = false
 	pcall(UG.release); Core.lock = {}; Core.event("PARAR TUDO")
 	stealthPaused = false; huntBusy = false; retreatBusy = false
