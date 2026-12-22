@@ -9,6 +9,45 @@
   3) preencha CFG com o que apareceu.
 ]]
 
+-- ===== carregamento seguro (Delta/celular): tela "carregando" + mostra qualquer erro em vez de falhar calado =====
+local function doomGui(name)
+	local g = Instance.new("ScreenGui")
+	g.Name = name; g.ResetOnSpawn = false; g.DisplayOrder = 10000
+	pcall(function() g.IgnoreGuiInset = true end)
+	pcall(function() g.ZIndexBehavior = Enum.ZIndexBehavior.Sibling end)
+	local tries = {
+		function() return gethui and gethui() end,
+		function() return game:GetService("CoreGui") end,
+		function() return game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui") end,
+		function() return game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui", 10) end,
+	}
+	for _, f in ipairs(tries) do
+		local ok, par = pcall(f)
+		if ok and par then
+			local ok2 = pcall(function() g.Parent = par end)
+			if ok2 and g.Parent == par then return g end
+		end
+	end
+	return g
+end
+local function doomLabel(g, text, color, y, h)
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0.5, 0); f.Position = UDim2.new(0.5, 0, 0, y); f.Size = UDim2.new(0.9, 0, 0, h)
+	f.BackgroundColor3 = Color3.fromRGB(6, 12, 8); f.BorderSizePixel = 0; f.Parent = g
+	local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = f
+	local st = Instance.new("UIStroke"); st.Color = color; st.Thickness = 2; st.Parent = f
+	local t = Instance.new("TextBox")
+	t.BackgroundTransparency = 1; t.Size = UDim2.new(1, -12, 1, -8); t.Position = UDim2.fromOffset(6, 4)
+	t.TextColor3 = Color3.fromRGB(226, 255, 236); t.Font = Enum.Font.Code; t.TextSize = 13; t.TextWrapped = true
+	t.TextXAlignment = Enum.TextXAlignment.Left; t.TextYAlignment = Enum.TextYAlignment.Top
+	t.ClearTextOnFocus = false; t.Text = text; t.Parent = f
+	pcall(function() t.TextEditable = false end)
+	return f, t
+end
+local doomSplash = doomGui("DOOMV2_LOAD")
+local doomSplashFrame = doomLabel(doomSplash, "DOOM V2 carregando...", Color3.fromRGB(0, 230, 100), 6, 30)
+
+local __doomOk, __doomErr = xpcall(function()
 local Players   = game:GetService("Players")
 local RS        = game:GetService("RunService")
 local UIS       = game:GetService("UserInputService")
@@ -59,7 +98,14 @@ local CFG = {
 	-- genes
 	GeneReader     = nil,         -- UNKNOWN: function() return "nome da familia" end
 	WantedGenes    = {},          -- ex.: {"otsutsuki","rinnegan","8 portoes"}
-	RerollAction   = nil,         -- UNKNOWN: function() end; nil = Health=0 e espera respawn
+	RerollAction   = nil,         -- UNKNOWN: function() end; nil = morre (Health=0 e metodos alternativos) e renasce
+	SpawnVillage   = "",          -- vila p/ nascer: vazio = 1a carta | 1..4 | "?" aleatoria | parte do nome da vila
+	GeneRare       = {"rinnegan","otsutsuki","otutsuki","8 portoes","oito portoes","portoes","8 gates","eight gates","gates","hachimon"},
+	GeneStopRare   = true,        -- raro (Rinnegan / Otsutsuki / 8 Portoes): avisa na tela e PARA de resetar
+	GeneOpenKey    = "V",         -- TESTAR: tecla que abre o painel "Eu" (icone da pessoa) p/ ler o gene
+	GeneSettle     = 2.5,         -- s depois de nascer antes de ler
+	GeneKillWait   = 25,
+	GeneMax        = 1000,
 	RespawnWait    = 1.5,
 	-- movimento / cura
 	WalkSpeed      = 40,
@@ -102,6 +148,7 @@ local CFG = {
 	ChakraResume   = 0.6,         -- volta a usar jutsu quando chegar nisso
 	ChargeKey      = "C",         -- informado: C (segurado) recarrega chakra; vazio = so espera regenerar
 	ChargeFn       = nil,         -- UNKNOWN: alternativa em funcao
+	TestStatus     = {},          -- checklist da aba Testes (ok/fail por item)
 	Learned        = {},          -- {{termo, nome real}} aprendidos do jogo (persistente)        -- 0.5 a 0.95: quao parecido o nome precisa ser (1 = igual)
 	Aliases        = {},          -- grupos extras de sinonimos, ex.: { {"kunai","faca ninja"} }
 	Goals          = {},          -- itens que voce quer ter (ex.: {"rinnegan","samehada"}); a espera comeca quando tudo estiver na mochila
@@ -119,11 +166,13 @@ local CFG = {
 	Theme          = "Doom",      -- Doom, Neon, Toxico, Esmeralda, Sangue
 	UIScale        = 1,           -- escala do painel (0.6 a 1.4)
 	JutsuKeys      = {"1", "2", "3", "4"},   -- informado: jutsus nas teclas 1 a 4
-	ModeKey        = "E",         -- informado: E ativa os modos
+	ModeKey        = "E",         -- informado: E ativa os modos de TODOS os olhos (sharingan, byakugan, rinnegan, susanoo)
+	ModeEvery      = 0,           -- s p/ reapertar E quando o rotulo do modo nao e achado (0 = so 1x por vida)
+	EyeCycle       = 8,           -- upar olho: segundos com o modo ligado antes de desligar e ligar de novo (TESTAR)
 	UseMode        = true,        -- aperta E uma vez ao comecar cada luta
 	JutsuInterval  = 1.5,
 	MacroInterval  = 1,           -- s entre repeticoes da acao gravada
-	BeastPatterns  = {"tailed","bijuu","beast"},  -- heuristica: marcados no ESP de NPCs
+	BeastPatterns  = {},          -- bestas: nao usadas (pedido do dono)
 	SmoothTP       = false,       -- true = anda por tween em vez de teleporte seco
 	TPSpeed        = 120,         -- studs/s do tween
 	TargetMode     = "near",      -- "near" (mais perto) ou "lowhp" (menos vida)
@@ -159,13 +208,15 @@ local function tpTo(cf)
 end
 
 -- Comparacao inteligente de nomes: sem acento/maiuscula/CamelCase, sinonimos, erros de digitacao e palavras parecidas
-local smartScore, matchAny, isBetter, bumpNames
+local smartScore, matchAny, isBetter, bumpNames, normName
 do
 local ACC = { ["\195\161"] = "a", ["\195\160"] = "a", ["\195\162"] = "a", ["\195\163"] = "a", ["\195\164"] = "a",
 	["\195\169"] = "e", ["\195\170"] = "e", ["\195\168"] = "e", ["\195\173"] = "i", ["\195\179"] = "o",
 	["\195\180"] = "o", ["\195\181"] = "o", ["\195\186"] = "u", ["\195\188"] = "u", ["\195\167"] = "c",
-	["\197\141"] = "o", ["\197\171"] = "u" }
-local function normName(s)
+	["\197\141"] = "o", ["\197\171"] = "u", ["\195\135"] = "c", ["\195\129"] = "a", ["\195\128"] = "a", ["\195\130"] = "a",
+	["\195\131"] = "a", ["\195\137"] = "e", ["\195\138"] = "e", ["\195\141"] = "i", ["\195\147"] = "o", ["\195\148"] = "o",
+	["\195\149"] = "o", ["\195\154"] = "u" }
+function normName(s)
 	s = string.gsub(s, "(%l)(%u)", "%1 %2")
 	s = string.lower(s)
 	s = string.gsub(s, "[\195-\197][\128-\191]", function(ch) return ACC[ch] or "" end)
@@ -613,7 +664,8 @@ local function ageOf(p)
 end
 
 -- prioridade: 1 rinnegan, 2 mangekyo eterno, 3 mangekyo, 4 sharingan 3 tomoe, 5 sharingan 2 tomoe, 6 1 tomoe
-local KW = { rin = { "rinnegan" }, mk = { "mangekyo" }, et = { "eternal" }, sh = { "sharingan" } }
+local KW = { rin = { "rinnegan", "rinne" }, mk = { "mangekyo", "kaleidoscope" }, et = { "eternal" }, sh = { "sharingan" } }
+local TOMOEN = { one = 1, um = 1, uma = 1, two = 2, dois = 2, duas = 2, three = 3, tres = 3 }
 local function eyeStatus(name)
 	if smartScore(name, KW.rin) >= 0.8 then return true, "", 1 end
 	if smartScore(name, KW.mk) >= 0.8 then
@@ -621,7 +673,8 @@ local function eyeStatus(name)
 		return true, "", 3
 	end
 	if smartScore(name, KW.sh) >= 0.8 then
-		local n = tonumber(string.match(string.lower(name), "(%d)[%s%-_]*tomoe"))
+		local ln = normName(name)
+		local n = tonumber(string.match(ln, "(%d)%s*tomoe")) or TOMOEN[string.match(ln, "(%a+)%s+tomoe") or ""]
 		if not n then return false, "tomoe ?", nil end   -- sem numero no nome = desconhecido = recusa
 		if n < CFG.MinTomoe then return false, n .. " tomoe", nil end
 		return true, "", (n >= 3) and 4 or ((n == 2) and 5 or 6)
@@ -816,6 +869,334 @@ local function tapKey(name)
 	Guide.winScript = os.clock() + 0.7; Guide.scriptUntil = os.clock() + 0.25
 	vim:SendKeyEvent(true, code, false, game); task.wait(0.05); vim:SendKeyEvent(false, code, false, game)
 end
+
+------------------------------------------------------------------ HUD / TELA DE VILAS / MODO (E)  (formatos vistos no video do jogo)
+-- tela "Escolha sua aldeia": 4 cartas (nome da vila, "Kage fulano", "Populacao N", selo SELECIONADO) + botao "Junte-se a <vila>"
+-- painel "Eu": cartas Atributo / Forca / Saude / Chakra / Altura / Cla / Rinnegan ("Nenhum" = sem)
+-- em cima da cabeca: "vila · Kage" / "Nome Cla · Idade N" / "trabalho · altura"
+-- rotulo do modo: "E  Sharingan + Byakugan" (sem tempo = pronto; com "· 59s" = ligado)
+local HUD = {}
+local Spawn = { names = {}, kages = {}, dirty = false, on = true }
+local Mode = { on = false, at = 0 }
+do
+local function PG() return LP:FindFirstChildOfClass("PlayerGui") end
+local function shown(g)
+	local o = g
+	while o do
+		if o:IsA("GuiObject") and not o.Visible then return false end
+		if o:IsA("ScreenGui") then return o.Enabled end
+		o = o.Parent
+	end
+	return true
+end
+local function clean(t)
+	t = string.gsub(t or "", "<[^>]+>", "")
+	t = string.gsub(t, "^%s+", ""); t = string.gsub(t, "%s+$", "")
+	return t
+end
+local lc, lcAt = {}, 0
+local function allLabels()
+	if os.clock() - lcAt < 0.4 then return lc end
+	local out, n = {}, 0
+	local pg = PG()
+	if pg then
+		for _, sg in ipairs(pg:GetChildren()) do
+			if sg.Name ~= "DOOMV2" then
+				for _, d in ipairs(sg:GetDescendants()) do
+					n += 1; if n > 20000 then break end
+					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text ~= "" then out[#out + 1] = d end
+				end
+			end
+		end
+	end
+	lc, lcAt = out, os.clock()
+	return out
+end
+HUD.shown, HUD.clean, HUD.labels = shown, clean, allLabels
+
+local function isPop(t) local n = normName(t); return string.match(n, "^popula") ~= nil or string.match(n, "^population") ~= nil end
+local function isKage(t) return string.match(normName(t), "^%a*kage ") ~= nil end
+
+-- ---- tela de escolha de vila
+function Spawn.scan()
+	local ls = allLabels()
+	local pops = {}
+	for _, l in ipairs(ls) do if l:IsA("TextLabel") and isPop(l.Text) then pops[#pops + 1] = l end end
+	if #pops < 2 then return nil end
+	local pg = PG()
+	local items = {}
+	for i, pl in ipairs(pops) do
+		local card, o = nil, pl.Parent
+		while o and o ~= pg do
+			local cnt = 0
+			for _, d in ipairs(o:GetDescendants()) do
+				if d:IsA("TextLabel") and isPop(d.Text) then cnt += 1; if cnt > 1 then break end end
+			end
+			if cnt > 1 then break end
+			if o:IsA("GuiObject") then card = o end
+			o = o.Parent
+		end
+		if card then
+			local name, kage, sel, top = nil, nil, false, math.huge
+			for _, d in ipairs(card:GetDescendants()) do
+				if d:IsA("TextLabel") or d:IsA("TextButton") then
+					local t = clean(d.Text)
+					if t ~= "" then
+						local n = normName(t)
+						if isKage(t) then kage = t
+						elseif isPop(t) then
+						elseif n == "selecionado" or n == "selected" then sel = sel or shown(d)
+						elseif not string.match(n, "^%d+$") then
+							local y = d.AbsolutePosition.Y
+							if y < top then top = y; name = t end
+						end
+					end
+				end
+			end
+			items[#items + 1] = { b = card, i = i, name = name or ("vila " .. i), kage = kage, pop = clean(pl.Text), sel = sel, vis = shown(card) }
+		end
+	end
+	if #items < 2 then return nil end
+	table.sort(items, function(a, b)
+		local ax, bx = a.b.AbsolutePosition.X, b.b.AbsolutePosition.X
+		if ax ~= bx then return ax < bx end
+		return a.i < b.i
+	end)
+	local join, vis = nil, true
+	for _, l in ipairs(ls) do
+		if l:IsA("TextButton") and shown(l) then
+			local n = normName(l.Text)
+			if string.match(n, "^junte se") or string.match(n, "^join ") then join = l; break end
+		end
+	end
+	local nm, kg = {}, {}
+	for _, it in ipairs(items) do
+		nm[#nm + 1] = it.name; kg[it.name] = it.kage
+		if not it.vis then vis = false end
+	end
+	local key = table.concat(nm, "|")
+	if key ~= Spawn.key then Spawn.key = key; Spawn.names = nm; Spawn.kages = kg; Spawn.dirty = true end
+	return { items = items, join = join, visible = vis }
+end
+
+function Spawn.click(b, forceReal)
+	if not (b and b.Parent) then return false end
+	if getconnections and not forceReal and b:IsA("GuiButton") then
+		local did = false
+		pcall(function()
+			for _, sig in ipairs({ b.MouseButton1Click, b.Activated, b.MouseButton1Down, b.MouseButton1Up }) do
+				for _, c in ipairs(getconnections(sig)) do pcall(function() c:Fire() end); did = true end
+			end
+		end)
+		if did then return true end
+	end
+	return pcall(function()
+		local vim = game:GetService("VirtualInputManager")
+		local gi = game:GetService("GuiService"):GetGuiInset()
+		local p, s = b.AbsolutePosition, b.AbsoluteSize
+		local sg = b:FindFirstAncestorOfClass("ScreenGui")
+		local dy = (sg and not sg.IgnoreGuiInset) and gi.Y or 0
+		local x, y = p.X + s.X / 2, p.Y + s.Y / 2 + dy
+		vim:SendMouseMoveEvent(x, y, game); task.wait(0.06)
+		vim:SendMouseButtonEvent(x, y, 0, true, game, 1); task.wait(0.07)
+		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end)
+end
+
+function Spawn.choose(items)   -- CFG.SpawnVillage: vazio = 1a | 1..4 | "?" aleatoria | parte do nome
+	local pref = tostring(CFG.SpawnVillage or "")
+	local n = #items
+	if n == 0 then return nil end
+	if pref == "" then return items[1] end
+	local np = normName(pref)
+	if pref == "?" or np == "aleatoria" or np == "random" then return items[math.random(n)] end
+	local k = tonumber(pref)
+	if k and items[k] then return items[k] end
+	local best, bs = nil, 0.55
+	for _, it in ipairs(items) do
+		local s = smartScore(it.name, { pref })
+		if it.kage then s = math.max(s, smartScore(it.kage, { pref }) * 0.9) end
+		if s > bs then best, bs = it, s end
+	end
+	return best or items[1]
+end
+
+function Spawn.pick(res, forceReal)   -- clica a carta, confirma o SELECIONADO e aperta "Junte-se a ..."
+	local it = Spawn.choose(res.items)
+	if not it then return false end
+	Spawn.click(it.b, forceReal)
+	task.wait(0.5)
+	local r2 = Spawn.scan() or res
+	local picked = false
+	for _, x in ipairs(r2.items) do if x.name == it.name and x.sel then picked = true end end
+	if not picked then Spawn.click(it.b, true); task.wait(0.5); r2 = Spawn.scan() or r2 end
+	local j = r2.join or res.join
+	if j and j.Parent then Spawn.click(j, forceReal) end
+	return true, it.name
+end
+
+local MENU_BTN = { "jogar", "play", "jogar novamente", "play again", "reviver", "respawn", "renascer", "continuar" }
+function Spawn.menuBtn()   -- menu inicial / morte: botao "Jogar"
+	for _, l in ipairs(allLabels()) do
+		if l:IsA("TextButton") and shown(l) then
+			local n = normName(l.Text)
+			for _, w in ipairs(MENU_BTN) do if n == w then return l end end
+		end
+	end
+	return nil
+end
+
+function Spawn.watch()   -- le os nomes das 4 vilas assim que a tela aparece (ou se ficar escondida na GUI)
+	task.spawn(function()
+		while Spawn.on do
+			pcall(Spawn.scan)
+			task.wait(#Spawn.names > 0 and 6 or 2)
+		end
+	end)
+end
+
+-- ---- em cima da cabeca
+function HUD.overhead(p)
+	local c = p.Character
+	if not c then return nil end
+	local lines, n = {}, 0
+	for _, d in ipairs(c:GetDescendants()) do
+		n += 1; if n > 500 then break end
+		if d:IsA("TextLabel") and d.Text ~= "" then
+			for ln in string.gmatch(clean(d.Text) .. "\n", "(.-)\n") do
+				ln = clean(ln)
+				if ln ~= "" then lines[#lines + 1] = ln end
+			end
+		end
+	end
+	if #lines == 0 then return nil end
+	local oh = { lines = lines }
+	for _, t in ipairs(lines) do
+		t = string.gsub(t, "\194\183", "|"); t = string.gsub(t, "\226\128\162", "|")
+		local left, right = string.match(t, "^(.-)%s*|%s*(.+)$")
+		if left then
+			local rl = string.lower(right)
+			if string.match(rl, "^idade") or string.match(rl, "^age") then
+				oh.age = tonumber(string.match(right, "(%d+)"))
+				oh.tag = left
+				oh.clan = string.match(left, "^%S+%s+(.+)$")
+			elseif string.match(right, "^%d+'%d") or string.match(right, "^%d+[%.,]%d+") then
+				oh.job = left
+			elseif not oh.village then
+				oh.village, oh.rank = left, right
+			end
+		end
+	end
+	return oh
+end
+
+-- ---- painel "Eu"
+local EUK = { atributo = "atributo", trait = "atributo", attribute = "atributo", forca = "forca", strength = "forca", saude = "saude",
+	health = "saude", chakra = "chakra", altura = "altura", height = "altura", cla = "cla", clan = "cla", rinnegan = "rinnegan" }
+function HUD.eu()
+	local boxes = {}
+	for _, l in ipairs(allLabels()) do
+		if l:IsA("TextLabel") then
+			local k = EUK[normName(l.Text)]
+			local card = l.Parent
+			if k and card then
+				local val
+				for _, s in ipairs(card:GetChildren()) do
+					if s ~= l and s:IsA("TextLabel") and s.Text ~= "" then val = clean(s.Text); break end
+				end
+				local grid = card.Parent
+				if val and grid then
+					local b = boxes[grid]
+					if not b then b = { vals = {}, n = 0, vis = shown(l) }; boxes[grid] = b end
+					if not b.vals[k] then b.n += 1 end
+					b.vals[k] = val
+				end
+			end
+		end
+	end
+	local best
+	for _, b in pairs(boxes) do if b.n >= 4 and (not best or b.n > best.n) then best = b end end
+	return best
+end
+
+-- ---- chakra pela barra azul do HUD
+function HUD.chakra()   -- fracao 0..1
+	local ck = HUD._ck
+	if not (ck and ck.fill.Parent and ck.bg.Parent) then
+		HUD._ck = nil
+		for _, l in ipairs(allLabels()) do
+			local n = normName(l.Text)
+			if l:IsA("TextLabel") and string.match(n, "^chakra") and n ~= "chakra" and shown(l) then
+				local o = l.Parent
+				for _ = 1, 3 do
+					if not o then break end
+					local bars = {}
+					for _, d in ipairs(o:GetDescendants()) do
+						if d:IsA("Frame") and d.AbsoluteSize.Y >= 1 and d.AbsoluteSize.Y <= 16 and d.AbsoluteSize.X > 30 then bars[#bars + 1] = d end
+					end
+					if #bars >= 1 then
+						local fill, bg, bl = nil, nil, -2
+						for _, f in ipairs(bars) do
+							local col = f.BackgroundColor3
+							local blue = col.B - col.R
+							if blue > bl then fill, bl = f, blue end
+							if not bg or f.AbsoluteSize.X > bg.AbsoluteSize.X then bg = f end
+						end
+						if fill == bg then bg = fill.Parent end
+						if fill and bg and bg:IsA("GuiObject") then HUD._ck = { fill = fill, bg = bg }; break end
+					end
+					o = o.Parent
+				end
+				if HUD._ck then break end
+			end
+		end
+		ck = HUD._ck
+	end
+	if not ck then return nil end
+	local w = ck.bg.AbsoluteSize.X
+	if w <= 0 then return nil end
+	return math.clamp(ck.fill.AbsoluteSize.X / w, 0, 1)
+end
+function HUD.chakraReader() local f = HUD.chakra(); if f then return f * 100, 100 end; return nil end
+
+-- ---- rotulo do modo (tecla E)
+function HUD.mode()
+	local key = string.upper(tostring(CFG.ModeKey or "E"))
+	for _, l in ipairs(allLabels()) do
+		if l:IsA("TextLabel") and shown(l) then
+			local t = clean(l.Text)
+			local rest = string.match(t, "^" .. key .. "%s+(.+)$")
+			if rest and #t < 90 and (string.find(rest, "[%+\194\183|]") or string.find(string.lower(rest), "eye") or string.find(string.lower(rest), "gan")) then
+				return { text = t, timer = tonumber(string.match(rest, "(%d+)%s*s$")), modes = rest }
+			end
+		end
+	end
+	return nil
+end
+
+-- ---- tecla E: todos os olhos (todos os sharingan, todos os rinnegan, susanoo) usam a mesma tecla
+function Mode.state()   -- "ready" (sem tempo no rotulo) | "busy" (ligado, com contagem) | "unknown" (rotulo nao achado)
+	local m = HUD.mode()
+	if not m then return "unknown" end
+	return m.timer and "busy" or "ready", m
+end
+function Mode.press(force)
+	if not (CFG.UseMode and CFG.ModeKey and CFG.ModeKey ~= "") then return false end
+	local now = os.clock()
+	if not force and now - Mode.at < 2.5 then return false end
+	if not force then
+		local st = Mode.state()
+		if st == "busy" then Mode.on = true; return false end
+		if st == "unknown" then
+			if Mode.on and (CFG.ModeEvery or 0) <= 0 then return false end
+			if Mode.on and now - Mode.at < CFG.ModeEvery then return false end
+		end
+	end
+	Mode.on, Mode.at = true, now
+	tapKey(CFG.ModeKey)
+	return true
+end
+end
 local stealthPaused, stealthSeen = false, 0
 local AUTO = { kill = true, pvp = true, boss = true, eyes = true, eyelevel = true, genes = true, macro = true,
 	autojutsu = true, vacuum = true, farm_wood = true, farm_stone = true, farm_bone = true, farm_rope = true,
@@ -996,7 +1377,7 @@ def { id = "autojutsu", label = "Auto jutsu (1-4) + modo (E)", every = 0.2,
 		if not tgt then return end
 		local now = os.clock()
 		Guide.force = tgt
-		if CFG.UseMode and CFG.ModeKey and now - lastFight > 10 then tapKey(CFG.ModeKey); task.wait(0.3) end
+		if now - lastFight > 10 or Mode.state() == "ready" then if Mode.press() then task.wait(0.3) end end
 		lastFight = now
 		if now - (noteAt.jutsu or 0) < CFG.JutsuInterval then return end
 		noteAt.jutsu = now
@@ -1274,8 +1655,7 @@ local function setKey(name, down)
 	if ok and code then pcall(function() game:GetService("VirtualInputManager"):SendKeyEvent(down, code, false, game) end) end
 end
 local function chakraFrac()
-	if not CFG.ChakraReader then return nil end
-	local ok, c, m = pcall(CFG.ChakraReader)
+	local ok, c, m = pcall(CFG.ChakraReader or HUD.chakraReader)
 	if not ok or type(c) ~= "number" then return nil end
 	if type(m) == "number" and m > 0 then hunt.cmax = m else hunt.cmax = math.max(hunt.cmax or 0, c) end
 	return (hunt.cmax or 0) > 0 and c / hunt.cmax or nil
@@ -1338,7 +1718,7 @@ local eyew = def { id = "eyewatch", label = "Aviso/caca: player com Rinnegan ou 
 			if c and alive(c) and root(c) then
 				hunt.last = root(c).Position
 				attack(c)   -- nunca desiste: so sai quando o alvo morre ou deixa o jogo
-				if not hunt.mode and CFG.UseMode and CFG.ModeKey then hunt.mode = true; tapKey(CFG.ModeKey) end
+				if not hunt.mode then hunt.mode = true; Mode.press() end
 				if CFG.JutsuSpam and #CFG.JutsuKeys > 0 then
 					local fr = chakraFrac()
 					if hunt.rech then
@@ -1379,34 +1759,172 @@ end
 
 def { id = "eyelevel", label = "Auto farm olhos (upar)", every = 0.5,
 	gate = function()
-		if not CFG.EyeLevelStep then return "upar sharingan: CFG.EyeLevelStep UNKNOWN" end
-		return nil
-	end,
-	step = function() CFG.EyeLevelStep() end }
-
--- genes: reroll ate cair um desejado
-def { id = "genes", label = "Auto good genes", every = 0.5,
-	gate = function()
-		if not CFG.GeneReader then return "genes: CFG.GeneReader UNKNOWN" end
-		if #CFG.WantedGenes == 0 then return "genes: CFG.WantedGenes vazio" end
+		if not CFG.EyeLevelStep and not (CFG.UseMode and CFG.ModeKey and CFG.ModeKey ~= "") then return "upar olho: defina a tecla do modo (E) ou CFG.EyeLevelStep" end
 		return nil
 	end,
 	step = function()
-		local ok, g = pcall(CFG.GeneReader)
-		if ok and g and matchAny(tostring(g), CFG.WantedGenes) then
-			note("gene obtido: " .. tostring(g)); byId.genes.request_off = true; return
-		end
-		if CFG.RerollAction then pcall(CFG.RerollAction)
-		else
-			local h = hum(); if h then h.Health = 0 end
-			LP.CharacterAdded:Wait(); task.wait(CFG.RespawnWait)
-		end
+		if CFG.EyeLevelStep then CFG.EyeLevelStep(); return end
+		-- padrao (TESTAR): cada ativacao do modo (E) conta p/ upar. Liga, luta EyeCycle s, e so entao liga de novo quando o rotulo mostrar pronto
+		local tgt = nearest(enemies(false), CFG.Range)
+		if tgt then attack(tgt) end
+		local st = Mode.state()
+		if st == "ready" or (st == "unknown" and os.clock() - Mode.at > (CFG.EyeCycle or 8) + 2) then Mode.press() end
 	end }
+
+-- genes: morre -> (menu Jogar) -> escolhe a vila -> le o painel "Eu" -> repete ate vir o desejado; raros (Rinnegan, Otsutsuki, 8 Portoes) so avisam e param
+local Genes = { n = 0, st = "idle", last = "-", src = "-", ui = nil }
+do
+local NONE = { nenhum = true, nenhuma = true, none = true, no = true, nao = true, ["0"] = true, ["-"] = true, [""] = true }
+local function noneVal(v) return v == nil or NONE[normName(v)] == true end
+
+function Genes.status(s)
+	Genes.msg = s
+	if Genes.ui then pcall(Genes.ui, string.format("Tentativas %d  |  %s", Genes.n, s)) end
+end
+
+function Genes.read()   -- { blob, rin, f, src } ou nil (nunca inventa)
+	if CFG.GeneReader then
+		local ok, v = pcall(CFG.GeneReader)
+		if ok and v ~= nil and tostring(v) ~= "" then return { blob = tostring(v), src = "leitor" } end
+	end
+	local f = HUD.eu()
+	local opened = false
+	if (not f or not f.vis) and CFG.GeneOpenKey and CFG.GeneOpenKey ~= "" then
+		tapKey(CFG.GeneOpenKey); task.wait(0.8)
+		f = HUD.eu()
+		opened = f ~= nil and f.vis
+	end
+	local r
+	if f then
+		local v = f.vals
+		local blob = (v.cla or "") .. " " .. (v.atributo or "")
+		local hasRin = v.rinnegan ~= nil and not noneVal(v.rinnegan)
+		if hasRin then blob = blob .. " rinnegan " .. v.rinnegan end
+		r = { blob = blob, rin = hasRin and v.rinnegan or nil, f = f, src = f.vis and "painel Eu" or "painel Eu (fechado)" }
+	end
+	if opened then tapKey(CFG.GeneOpenKey) end
+	if r then return r end
+	local oh = HUD.overhead(LP)
+	if oh and oh.clan then return { blob = oh.clan, src = "nome em cima da cabeca (so cla)" } end
+	return nil
+end
+
+function Genes.isRare(r)
+	if r.rin then return true, "Rinnegan" end
+	if matchAny(r.blob or "", CFG.GeneRare) then return true, "raro" end
+	return false
+end
+
+function Genes.kill()
+	local h, c = hum(), LP.Character
+	if not (h and c) then return end
+	if CFG.RerollAction then pcall(CFG.RerollAction); return end
+	local m = Genes.method or 1
+	if m == 1 then h.Health = 0
+	elseif m == 2 then pcall(function() h:ChangeState(Enum.HumanoidStateType.Dead) end)
+	elseif m == 3 then pcall(function() c:BreakJoints() end)
+	else
+		local r = root(c)
+		if r then r.CFrame = CFrame.new(r.Position.X, (Workspace.FallenPartsDestroyHeight or -500) - 80, r.Position.Z) end
+	end
+end
+
+local function alertGene(why, blob)
+	local msg = "GENE " .. why .. ": " .. tostring(blob)
+	note(msg); print("[NC genes] " .. msg)
+	eyeAlertHook(msg, 600)
+end
+
+function Genes.step()
+	local now = os.clock()
+	local sc = Spawn.scan()
+	if sc and sc.visible then   -- tela "Escolha sua aldeia"
+		if now - (Genes.clickAt or 0) > 3 then
+			Genes.clickAt = now; Genes.clicks = (Genes.clicks or 0) + 1
+			local _, nm = Spawn.pick(sc, Genes.clicks > 2)
+			Genes.status("vila: " .. tostring(nm))
+		end
+		Genes.char = nil
+		return
+	end
+	Genes.clicks = 0
+	local c = LP.Character
+	if not (c and alive(c) and root(c)) then   -- morto / menu inicial
+		Genes.deadAt = Genes.deadAt or now
+		if Genes.st == "dying" then Genes.method = Genes.method or 1; Genes.okMethod = Genes.method end
+		if now - Genes.deadAt > 1.5 and now - (Genes.menuAt or 0) > 3 then
+			local b = Spawn.menuBtn()
+			if b then
+				Genes.menuAt = now; Genes.menuTries = (Genes.menuTries or 0) + 1
+				Spawn.click(b, Genes.menuTries > 2)
+				Genes.status("menu: " .. tostring(b.Text))
+			end
+		end
+		if now - Genes.deadAt > (CFG.GeneKillWait or 25) and not Genes.warned then
+			Genes.warned = true
+			note("genes: sem personagem e sem tela de vilas ha " .. math.floor(now - Genes.deadAt) .. "s (entre no jogo na mao e ligue de novo)")
+		end
+		return
+	end
+	Genes.deadAt, Genes.warned, Genes.menuTries = nil, nil, 0
+	if c ~= Genes.char then   -- vida nova (ou a primeira): espera estabilizar e le
+		Genes.char, Genes.bornAt, Genes.st, Genes.unread = c, now, "reading", 0
+		return
+	end
+	if Genes.st == "dying" then
+		if now - Genes.killAt > 3 then
+			Genes.method = ((Genes.method or 1) % 4) + 1; Genes.killAt = now
+			Genes.status("morte nao pegou, tentando metodo " .. Genes.method); Genes.kill()
+		end
+		return
+	end
+	if now - Genes.bornAt < (CFG.GeneSettle or 2.5) then return end
+	local r = Genes.read()
+	if not r then
+		if now - Genes.bornAt < 8 then return end
+		Genes.unread = (Genes.unread or 0) + 1
+		Genes.bornAt = now
+		if Genes.unread >= 2 then
+			note("genes: nao consegui ler o gene (painel Eu / nome em cima da cabeca). Parei sem matar. Veja a aba Genes > Ler gene agora")
+			byId.genes.request_off = true
+		end
+		return
+	end
+	Genes.n += 1
+	Genes.last, Genes.src = r.blob, r.src
+	local wanted = #CFG.WantedGenes > 0 and matchAny(r.blob, CFG.WantedGenes)
+	local rare, rw = Genes.isRare(r)
+	if wanted then alertGene("DESEJADO", r.blob); Genes.status("achou: " .. r.blob); byId.genes.request_off = true; return end
+	if rare then
+		alertGene("RARO (" .. tostring(rw) .. ")", r.blob)
+		if CFG.GeneStopRare then Genes.status("raro: " .. r.blob); byId.genes.request_off = true; return end
+	end
+	if Genes.n >= (CFG.GeneMax or 1000) then note("genes: limite de tentativas"); byId.genes.request_off = true; return end
+	Genes.status(r.blob .. " (" .. r.src .. ") -> resetando")
+	Genes.st, Genes.killAt = "dying", now
+	Genes.kill()
+end
+
+def { id = "genes", label = "Auto good genes (morre e renasce)", every = 0.4,
+	gate = function()
+		if #CFG.WantedGenes == 0 and not CFG.GeneStopRare then return "genes: informe os genes desejados (aba Genes) ou ligue 'parar nos raros'" end
+		if os.clock() - (Genes.armed or -99) > 20 then   -- confirmacao: morrer pode apagar o personagem de vez
+			Genes.armed = os.clock()
+			return "AVISO: vai MATAR o personagem atual (se nao estiver salvo, some pra sempre). Ligue de novo em ate 20s p/ confirmar"
+		end
+		Genes.armed = nil
+		return nil
+	end,
+	start = function() Genes.n = 0; Genes.st = "idle"; Genes.char = nil; Genes.clicks = 0; Genes.status("iniciando (le o gene da vida atual antes de matar)") end,
+	stop = function() Genes.status("parado") end,
+	step = Genes.step }
+end
 
 ------------------------------------------------------------------ EXTRAS
 local Lighting = game:GetService("Lighting")
 local conns = {}
 conns[#conns + 1] = LP.CharacterAdded:Connect(function()
+	Mode.on = false
 	task.wait(1)
 	local f = byId.fly
 	if f and f.on then f.stop(); f.start() end
@@ -1798,7 +2316,10 @@ local function canon(name)   -- nome conhecido mais parecido (tolera grafia e id
 	return (best and bs >= CFG.FuzzyMin) and best or name
 end
 function Job.current()
-	if not CFG.JobReader then return nil end
+	if not CFG.JobReader then   -- sem leitor: o trabalho aparece em cima da cabeca ("Coletora · 6'1")
+		local ok, oh = pcall(HUD.overhead, LP)
+		return (ok and oh and oh.job) or nil
+	end
 	local ok, v = pcall(CFG.JobReader)
 	return (ok and v ~= nil) and tostring(v) or nil
 end
@@ -2204,7 +2725,7 @@ end
 local HttpService = game:GetService("HttpService")
 local CFG_FILE = "NinjaCiv_cfg.json"
 local PERSIST = { "Range", "PvpRange", "FlySpeed", "WalkSpeed", "JumpPower", "MinTomoe", "SmoothTP", "TPSpeed",
-	"TargetMode", "WantedGenes", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode" }
+	"TargetMode", "WantedGenes", "SpawnVillage", "GeneRare", "GeneStopRare", "GeneOpenKey", "GeneSettle", "GeneMax", "ModeEvery", "EyeCycle", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "TestStatus", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode" }
 local function saveCfg()
 	if not writefile then note("executor sem writefile"); return end
 	local t = {}
@@ -2385,10 +2906,140 @@ local function safely(fn)
 	local ok, r = pcall(fn)
 	return (ok and type(r) == "table") and r or {}
 end
+local function playerVillages()   -- nome da vila (em cima dos players) -> posicoes dos membros
+	local g = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local r = root(p.Character)
+		if r then
+			local oh = HUD.overhead(p)
+			if oh and oh.village and #oh.village < 30 and normName(oh.village) ~= "" then
+				local e = g[oh.village]
+				if not e then e = { n = 0, sum = Vector3.zero, pts = {} }; g[oh.village] = e end
+				e.n += 1; e.sum += r.Position; e.pts[#e.pts + 1] = r.Position
+			end
+		end
+	end
+	return g
+end
+local function inHum(d)
+	local m = d:FindFirstAncestorWhichIsA("Model")
+	while m do
+		if m:FindFirstChildOfClass("Humanoid") then return true end
+		m = m.Parent and m.Parent:FindFirstAncestorWhichIsA("Model") or nil
+	end
+	return false
+end
+local function byBillboard()   -- a prefeitura tem so o nome da vila escrito grande em cima (ex.: "tenju"), igual em todas
+	local known = {}
+	for _, n in ipairs(Spawn.names) do known[normName(n)] = true end
+	for k in pairs(safely(playerVillages)) do known[normName(k)] = true end
+	local cands, n = {}, 0
+	for _, d in ipairs(Workspace:GetDescendants()) do
+		n += 1
+		if n > 90000 then break end
+		if n % 6000 == 0 then task.wait() end
+		if d:IsA("TextLabel") and d.Text ~= "" and #d.Text <= 24 then
+			local g = d:FindFirstAncestorWhichIsA("BillboardGui") or d:FindFirstAncestorWhichIsA("SurfaceGui")
+			if g then
+				local t = HUD.clean(d.Text)
+				local nn = normName(t)
+				if nn ~= "" and not string.match(nn, "^%d+$") and not inHum(d) then
+					local a = g.Adornee or g.Parent
+					if a and a:IsA("Attachment") then a = a.Parent end
+					if a and (a:IsA("BasePart") or a:IsA("Model")) then
+						local sc = known[nn] and 100 or 0
+						local m = a:IsA("Model") and a or a:FindFirstAncestorWhichIsA("Model")
+						if m then
+							local ok, ext = pcall(function() return m:GetExtentsSize().Magnitude end)
+							if ok and ext >= 25 then sc += 3 end
+							local o = m
+							for _ = 1, 4 do
+								if o and o ~= Workspace then
+									if smartScore(o.Name, TH_P) >= 0.9 then sc += 2; break end
+									o = o.Parent
+								end
+							end
+						end
+						if sc >= 3 then
+							cands[#cands + 1] = { name = t, cf = a:IsA("Model") and a:GetPivot() or a.CFrame, lab = true, sc = sc }
+						end
+					end
+				end
+			end
+		end
+	end
+	table.sort(cands, function(x, y) return x.sc > y.sc end)
+	local pick = {}
+	for _, v in ipairs(cands) do   -- ate 4, longe uma da outra
+		local far = true
+		for _, o in ipairs(pick) do
+			if (o.cf.Position - v.cf.Position).Magnitude < 250 or normName(o.name) == normName(v.name) then far = false; break end
+		end
+		if far then pick[#pick + 1] = v; if #pick >= 4 then break end end
+	end
+	return pick
+end
+local function applyNames(list)   -- nomes reais: tela de escolha da vila + nome em cima dos players (+ Kage)
+	local known, seen = {}, {}
+	for _, n in ipairs(Spawn.names) do
+		if not seen[normName(n)] then seen[normName(n)] = true; known[#known + 1] = n end
+	end
+	local pv = safely(playerVillages) or {}
+	for k in pairs(pv) do
+		if not seen[normName(k)] then seen[normName(k)] = true; known[#known + 1] = k end
+	end
+	local used = {}
+	for _, v in ipairs(list) do v.named = false end
+	for _, v in ipairs(list) do   -- 1) o nome achado ja parece um dos conhecidos
+		local bi, bs = nil, 0
+		for i, n in ipairs(known) do
+			if not used[i] then local sc = smartScore(v.name, { n }); if sc > bs then bi, bs = i, sc end end
+		end
+		if bi and bs >= 0.85 then v.name = known[bi]; used[bi] = true; v.named = true end
+	end
+	for _, v in ipairs(list) do   -- 2) o membro mais perto da prefeitura diz de que vila ela e
+		if not v.named then
+			local bi, bd = nil, 450
+			for i, n in ipairs(known) do
+				local e = pv[n]
+				if e and not used[i] then
+					for _, pt in ipairs(e.pts) do
+						local d = (pt - v.cf.Position).Magnitude
+						if d < bd then bi, bd = i, d end
+					end
+				end
+			end
+			if bi then v.name = known[bi]; used[bi] = true; v.named = true end
+		end
+	end
+	local free, rest = {}, {}
+	for i, n in ipairs(known) do if not used[i] then free[#free + 1] = i end end
+	for _, v in ipairs(list) do if not v.named then rest[#rest + 1] = v end end
+	if #free == 1 and #rest == 1 then rest[1].name = known[free[1]]; rest[1].named = true; used[free[1]] = true end
+	for _, i in ipairs(free) do   -- 3) vila conhecida sem prefeitura achada: usa a posicao media dos membros
+		local n = known[i]
+		local e = pv[n]
+		if e and not used[i] and #list < 4 then
+			list[#list + 1] = { name = n, cf = CFrame.new(e.sum / e.n), named = true, approx = true }
+		end
+	end
+	for _, v in ipairs(list) do v.kage = Spawn.kages[v.name] end
+end
 function scanVillages(force)   -- retorna lista, metodo. Sempre sao 4: prefeituras (nome em cima), depois nomes, spawns, agrupamento
 	if CFG.Villages then return CFG.Villages, "manual (CFG.Villages)" end
-	if force or not vcache or vcache.job ~= game.JobId then
-		local list, how = safely(townHalls), "prefeituras"
+	if force or Spawn.dirty or not vcache or vcache.job ~= game.JobId then
+		Spawn.dirty = false
+		local list, how = safely(byBillboard), "nome em cima da prefeitura"
+		local nb = #list
+		if nb < 4 then
+			for _, v in ipairs(safely(townHalls)) do
+				if #list >= 4 then break end
+				local far = true
+				for _, o in ipairs(list) do if (o.cf.Position - v.cf.Position).Magnitude < 250 then far = false; break end end
+				if far then list[#list + 1] = v end
+			end
+			how = nb == 0 and "prefeituras" or (#list > nb and "nome em cima + prefeituras" or how)
+		end
 		if #list ~= 4 then
 			local base, h2 = merge(safely(byName), 250), "nomes"
 			if #base ~= 4 then
@@ -2419,6 +3070,7 @@ function scanVillages(force)   -- retorna lista, metodo. Sempre sao 4: prefeitur
 		end
 		vcache = { job = game.JobId, list = list, how = how }
 	end
+	safely(function() applyNames(vcache.list) end)
 	local out = {}
 	for _, v in ipairs(vcache.list) do out[#out + 1] = v end
 	for _, v in ipairs(vpins) do out[#out + 1] = v end
@@ -2462,11 +3114,11 @@ local DESC = {
 	farm_wood = "Coleta madeira (prompt/clique)", farm_stone = "Coleta pedra pequena", farm_bone = "Coleta ossos",
 	farm_rope = "Coleta corda", farm_cloth = "Coleta tecido", pvp = "Caca players e pega o loot filtrado",
 	boss = "Mata bosses e pega a espada que cair", eyes = "Pega olhos por prioridade; faz a bolsa antes",
-	eyelevel = "Treina o sharingan (precisa configurar)", genes = "Rerola ate vir o gene desejado",
+	eyelevel = "Liga o modo (E) em ciclos p/ upar o olho (TESTAR) ou usa CFG.EyeLevelStep", genes = "Morre, escolhe a vila, le o painel Eu e repete ate vir o gene; raros so avisam",
 	noclip = "Atravessa paredes", speed = "Walk speed e jump power ajustaveis", infjump = "Pula no ar sem limite",
 	fullbright = "Tira a escuridao do mapa", antiafk = "Evita kick por ficar parado",
-	esp_npc = "Marca NPCs, bosses e bestas",
-	autojutsu = "Aperta 1-4 e E durante a luta", stealth = "Player perto: pausa os autos e some embaixo da terra (os outros veem so isso), depois volta",
+	esp_npc = "Marca NPCs e bosses",
+	autojutsu = "Aperta 1-4 e E (modo de todos os olhos + susanoo) na luta", stealth = "Player perto: pausa os autos e some embaixo da terra (os outros veem so isso), depois volta",
  retreat = "Vida baixa: vai ao ponto seguro, pausa os autos e espera sair do combate (35s) p/ a cura natural",
 	antifall = "Volta ao chao se cair no void", vacuum = "Pega itens no raio sem teleportar",
 	esp_item = "Marca itens caidos no mapa", esp_eyes = "Marca olhos caidos com a prioridade",
@@ -2483,10 +3135,7 @@ end
 local function round(o, r) mk("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) end
 local function layout(parent, pad) mk("UIListLayout", { Padding = UDim.new(0, pad or 4), SortOrder = Enum.SortOrder.LayoutOrder }, parent) end
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "DOOMV2"; gui.ResetOnSpawn = false
-pcall(function() gui.Parent = (gethui and gethui()) or CoreGui end)
-if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+local gui = doomGui("DOOMV2")
 
 local main = mk("Frame", { Size = UDim2.fromOffset(330, 410), Position = UDim2.fromOffset(60, 80),
 	BackgroundColor3 = T.bg, BorderSizePixel = 0, Active = true }, gui)
@@ -2506,6 +3155,16 @@ accentFns[#accentFns + 1] = function() grad.Color = ColorSequence.new(T.panel, T
 mk("TextLabel", { Size = UDim2.new(1, -150, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1,
 	Text = "DOOM V2", TextColor3 = T.accent, Font = Enum.Font.GothamBlack, TextSize = 18,
 	TextXAlignment = Enum.TextXAlignment.Left }, title)
+mk("TextLabel", { Size = UDim2.fromOffset(110, 36), Position = UDim2.fromOffset(92, 2), BackgroundTransparency = 1,
+	Text = "CULTURA NINJA", TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left }, title)
+do   -- linha de brilho animada embaixo do titulo
+	local ln = mk("Frame", { Size = UDim2.new(1, -24, 0, 2), Position = UDim2.fromOffset(12, 34), BackgroundColor3 = T.accent, BorderSizePixel = 0 }, title)
+	local lg = mk("UIGradient", { Color = ColorSequence.new(T.accent), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }), Offset = Vector2.new(-1, 0) }, ln)
+	accentFns[#accentFns + 1] = function() ln.BackgroundColor3 = T.accent end
+	task.spawn(function()
+		pcall(function() TweenService:Create(lg, TweenInfo.new(2.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(1, 0) }):Play() end)
+	end)
+end
 local dot = mk("Frame", { Size = UDim2.fromOffset(8, 8), Position = UDim2.new(1, -140, 0.5, -4),
 	BackgroundColor3 = T.on, BorderSizePixel = 0 }, title)
 round(dot, 4)
@@ -2540,6 +3199,7 @@ conns[#conns + 1] = UIS.InputBegan:Connect(function(i, gp)
 	end
 end)
 
+do
 local grip = mk("TextButton", { Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -20, 1, -22),
 	BackgroundTransparency = 1, Text = "//", TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 12, ZIndex = 5 }, main)
 local rs
@@ -2551,6 +3211,7 @@ conns[#conns + 1] = UIS.InputChanged:Connect(function(i)
 	end
 end)
 conns[#conns + 1] = UIS.InputEnded:Connect(function(i) if isPress(i) then rs = nil end end)
+end
 
 local function headBtn(text, x, color, cb)
 	local b = mk("TextButton", { Size = UDim2.fromOffset(26, 22), Position = UDim2.new(1, x, 0.5, -11),
@@ -2559,6 +3220,7 @@ local function headBtn(text, x, color, cb)
 	round(b, 6); b.MouseButton1Click:Connect(cb)
 end
 
+do
 local toastHolder = mk("Frame", { Size = UDim2.fromOffset(300, 260), Position = UDim2.new(1, -316, 1, -276),
 	BackgroundTransparency = 1 }, gui)
 mk("UIListLayout", { Padding = UDim.new(0, 6), VerticalAlignment = Enum.VerticalAlignment.Bottom,
@@ -2587,7 +3249,9 @@ toastFn = function(msg)
 		end)
 	end)
 end
+end
 
+do
 local fpsLbl = mk("TextLabel", { Size = UDim2.fromOffset(60, 22), Position = UDim2.new(1, -68, 1, -26),
 	BackgroundTransparency = 1, Text = "-- fps", TextColor3 = T.muted, Font = Enum.Font.GothamMedium, TextSize = 12,
 	TextXAlignment = Enum.TextXAlignment.Right }, main)
@@ -2600,10 +3264,13 @@ conns[#conns + 1] = RS.Heartbeat:Connect(function(dt)
 		dot.BackgroundColor3 = stealthPaused and T.bad or T.on
 	end
 end)
+end
+
 statusLabel = mk("TextLabel", { Size = UDim2.new(1, -84, 0, 22), Position = UDim2.new(0, 8, 1, -26),
 	BackgroundTransparency = 1, Text = "RightShift: mostrar/ocultar  |  atalhos nos botoes", TextColor3 = T.muted, Font = Enum.Font.Gotham,
 	TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, main)
 
+do
 local banner = mk("Frame", { Size = UDim2.new(1, -16, 0, 66), Position = UDim2.new(0, 8, 1, -98), BackgroundColor3 = T.panel,
 	BorderSizePixel = 0, Visible = false, ZIndex = 20 }, main)
 round(banner, 8)
@@ -2639,24 +3306,25 @@ alertHook = function(text, onYes, onNo)
 	bannerTxt.Text = text; yesCb, noCb = onYes, onNo
 	banner.Visible = true; setOpen(true)
 end
+end
 
 -- tabs
-local TABS = { "Combate", "Farm", "Mover", "Visual", "Teleport", "Guiado", "Legado", "Jobs", "Debug" }
+local TABS = { "Combate", "Farm", "Genes", "Mover", "Visual", "Teleport", "Guiado", "Legado", "Jobs", "Debug" }
 local tabOf = { god = "Combate", kill = "Combate", autojutsu = "Combate", stealth = "Combate", legacy = "Legado", retreat = "Combate", vacuum = "Farm", esp_item = "Visual", esp_eyes = "Visual", antifall = "Mover", macro = "Farm", pvp = "Combate", boss = "Combate",
 	farm_wood = "Farm", farm_stone = "Farm", farm_bone = "Farm", farm_rope = "Farm", farm_cloth = "Farm",
-	eyes = "Farm", eyelevel = "Farm", genes = "Farm", eyewatch = "Farm", guide = "Guiado",
+	eyes = "Farm", eyelevel = "Farm", genes = "Genes", eyewatch = "Farm", guide = "Guiado",
 	fly = "Mover", noclip = "Mover", speed = "Mover", infjump = "Mover",
 	esp = "Visual", esp_npc = "Visual", fullbright = "Visual", antiafk = "Debug" }
 
-local tabBar = mk("Frame", { Size = UDim2.new(1, -16, 0, 28), Position = UDim2.fromOffset(8, 42), BackgroundTransparency = 1 }, main)
-mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4) }, tabBar)
+local tabBar = mk("Frame", { Size = UDim2.new(1, -16, 0, 58), Position = UDim2.fromOffset(8, 44), BackgroundTransparency = 1 }, main)
+mk("UIGridLayout", { CellSize = UDim2.new(1 / 5, -4, 0, 27), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, tabBar)
 local pages, tabBtns = {}, {}
 for _, name in ipairs(TABS) do
-	local b = mk("TextButton", { Size = UDim2.new(1 / #TABS, -4, 1, 0), BackgroundColor3 = T.panel, Text = name,
-		TextColor3 = T.muted, Font = Enum.Font.GothamMedium, TextSize = 11, TextScaled = true, BorderSizePixel = 0, AutoButtonColor = false }, tabBar)
-	round(b, 6)
+	local b = mk("TextButton", { Size = UDim2.new(1 / 5, -4, 0, 27), BackgroundColor3 = T.panel, Text = name,
+		TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0, AutoButtonColor = false }, tabBar)
+	round(b, 7)
 	tabBtns[name] = b
-	local pg = mk("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -134), Position = UDim2.fromOffset(8, 102),
+	local pg = mk("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -168), Position = UDim2.fromOffset(8, 136),
 		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false }, main)
 	layout(pg, 5)
@@ -2669,7 +3337,7 @@ local function applySearch()
 		e.row.Visible = (searchQ == "") or (string.find(e.text, searchQ, 1, true) ~= nil)
 	end
 end
-local searchBox = mk("TextBox", { Size = UDim2.new(1, -16, 0, 22), Position = UDim2.fromOffset(8, 74), BackgroundColor3 = T.panel,
+local searchBox = mk("TextBox", { Size = UDim2.new(1, -16, 0, 24), Position = UDim2.fromOffset(8, 106), BackgroundColor3 = T.panel,
 	TextColor3 = T.text, PlaceholderText = "buscar funcao...", PlaceholderColor3 = T.muted, Font = Enum.Font.Gotham,
 	TextSize = 12, ClearTextOnFocus = false, Text = "", BorderSizePixel = 0, TextXAlignment = Enum.TextXAlignment.Left }, main)
 round(searchBox, 6)
@@ -2868,7 +3536,8 @@ addButton(pages.Combate, "Alvo: mais perto (clique p/ alternar)", function(b)
 	b.Text = "Alvo: " .. (CFG.TargetMode == "near" and "mais perto" or "menos vida") .. " (clique p/ alternar)"
 end)
 addButton(pages.Combate, "Aprender ataque (8s: ataque na mao)", function() learnAttack(8) end)
-addSwitch(pages.Combate, "Apertar E (modo) ao iniciar luta", function() return CFG.UseMode end, function(v) CFG.UseMode = v end)
+addSwitch(pages.Combate, "Apertar E (modo dos olhos/susanoo) ao lutar", function() return CFG.UseMode end, function(v) CFG.UseMode = v end)
+addSlider(pages.Combate, "Reapertar E a cada N s se nao achar o rotulo (0 = 1x)", 0, 120, function() return CFG.ModeEvery end, function(v) CFG.ModeEvery = v end)
 addInput(pages.Combate, "Teclas dos jutsus (ex.: 1, 2, 3, 4)", function() return listText(CFG.JutsuKeys) end,
 	function(t) CFG.JutsuKeys = csv(t); refreshUI() end)
 addSwitch(pages.Farm, "Caca automatica: player com Rinnegan/Mangekyo", function() return CFG.HuntEyes end, function(v) CFG.HuntEyes = v end)
@@ -2896,12 +3565,60 @@ addSlider(pages.Combate, "Voltar a lutar com vida %", 50, 100, function() return
 	function(v) CFG.RetreatResume = v / 100 end)
 addSlider(pages.Combate, "Raio auto kill", 10, 300, function() return CFG.Range end, function(v) CFG.Range = v end)
 -- Farm
-addHeader(pages.Farm, "Recursos / itens / olhos / genes"); togglesFor("Farm")
+-- Genes
+addHeader(pages.Genes, "Auto good genes (morre, escolhe a vila, le o gene)"); togglesFor("Genes")
+do
+local gb = addButton(pages.Genes, "Parado", function() end)
+gb.TextSize = 12; gb.TextTruncate = Enum.TextTruncate.AtEnd
+Genes.ui = function(t) gb.Text = t end
+addInput(pages.Genes, "Genes desejados (cla ou atributo: otsutsuki, senju, 8 portoes...)", function() return listText(CFG.WantedGenes) end,
+	function(t) CFG.WantedGenes = csv(t); refreshUI() end)
+addInput(pages.Genes, "Vila p/ nascer (vazio = 1a carta | 1-4 | ? aleatoria | nome)", function() return tostring(CFG.SpawnVillage or "") end,
+	function(t) CFG.SpawnVillage = t end)
+addSwitch(pages.Genes, "Parar e avisar nos raros (Rinnegan / Otsutsuki / 8 Portoes)", function() return CFG.GeneStopRare end, function(v) CFG.GeneStopRare = v end)
+addInput(pages.Genes, "Palavras de gene raro (aviso)", function() return listText(CFG.GeneRare) end, function(t) CFG.GeneRare = csv(t) end)
+addInput(pages.Genes, "Tecla que abre o painel Eu (testar; vazio = so procurar)", function() return CFG.GeneOpenKey or "" end,
+	function(t) CFG.GeneOpenKey = t end)
+addButton(pages.Genes, "Ler gene agora (sem matar)", function()
+	task.spawn(function()
+		local r = Genes.read()
+		if r then
+			local m = string.format("gene: %s  [fonte: %s]%s", r.blob, r.src, Genes.isRare(r) and "  <- RARO" or "")
+			note(m); print("[NC genes] " .. m)
+			if r.f then for k, v in pairs(r.f.vals) do print("[NC genes]   " .. k .. " = " .. tostring(v)) end end
+		else note("nao consegui ler o gene (abra o painel Eu e tente de novo)") end
+	end)
+end)
+addButton(pages.Genes, "Ler vilas da tela de escolha", function()
+	local sc = Spawn.scan()
+	if not sc then
+		note(#Spawn.names > 0 and ("tela fechada; ultimas lidas: " .. table.concat(Spawn.names, ", ")) or "tela 'Escolha sua aldeia' nao encontrada (abra e tente de novo)")
+		return
+	end
+	local out = {}
+	for i, it in ipairs(sc.items) do out[#out + 1] = i .. "=" .. it.name .. " (" .. tostring(it.kage or "?") .. ", " .. tostring(it.pop) .. (it.sel and ", selecionada" or "") .. ")" end
+	note(table.concat(out, " | ")); print("[NC vilas] " .. table.concat(out, " | "))
+end)
+addButton(pages.Genes, "Escolher vila agora (tela aberta)", function()
+	local sc = Spawn.scan()
+	if sc and sc.visible then task.spawn(function() local _, nm = Spawn.pick(sc, false); note("vila: " .. tostring(nm)) end)
+	else note("a tela 'Escolha sua aldeia' nao esta aberta") end
+end)
+local armed = 0
+addButton(pages.Genes, "Testar morte 1x (clique 2x p/ confirmar)", function(b)
+	if os.clock() - armed > 4 then
+		armed = os.clock(); b.Text = "CONFIRMAR: o personagem vai morrer"
+		task.delay(4, function() if b.Parent then b.Text = "Testar morte 1x (clique 2x p/ confirmar)" end end)
+		return
+	end
+	armed = 0; b.Text = "Testar morte 1x (clique 2x p/ confirmar)"
+	Genes.kill(); note("morte pedida (metodo " .. tostring(Genes.method or 1) .. ")")
+end)
+end
+addHeader(pages.Farm, "Recursos / itens / olhos"); togglesFor("Farm")
 addButton(pages.Farm, "Gravar acao (faca 1x em 6s)", function() learnMacro(6); refreshUI() end)
 addSlider(pages.Farm, "Intervalo da acao (x0.1s)", 2, 100, function() return CFG.MacroInterval * 10 end,
 	function(v) CFG.MacroInterval = v / 10; byId.macro.every = v / 10 end)
-addInput(pages.Farm, "Genes desejados (para o auto good genes)", function() return listText(CFG.WantedGenes) end,
-	function(t) CFG.WantedGenes = csv(t); refreshUI() end)
 addButton(pages.Farm, "Gravar craft da bolsa de olhos (1x em 6s)", function() learnBag(6) end)
 addInput(pages.Farm, "Nome da bolsa de olhos", function() return listText(CFG.EyeBagPattern) end,
 	function(t) local l = csv(t); if #l > 0 then CFG.EyeBagPattern = l end end)
@@ -2932,25 +3649,54 @@ local function refreshVillages(quiet)
 	if me then
 		table.sort(vs, function(a, b) return (a.cf.Position - me.Position).Magnitude < (b.cf.Position - me.Position).Magnitude end)
 	end
+	local sc = Spawn.scan()
+	local spawnOpen = sc and sc.visible
+	local function bornBtn(name)
+		if not spawnOpen then return nil end
+		for _, it in ipairs(sc.items) do
+			if it.name == name then return function() Spawn.click(it.b); task.wait(0.4); local s2 = Spawn.scan(); if s2 and s2.join then Spawn.click(s2.join) end end end
+		end
+		return nil
+	end
+	local function landAt(cf)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { LP.Character }
+		local ok, hit = pcall(function() return Workspace:Raycast(cf.Position + Vector3.new(0, 400, 0), Vector3.new(0, -900, 0), params) end)
+		if ok and hit then return CFrame.new(hit.Position + Vector3.new(0, 6, 0)) end
+		return cf + Vector3.new(0, 8, 0)
+	end
+	local used = {}
 	for _, v in ipairs(vs) do
 		local dist = me and math.floor((v.cf.Position - me.Position).Magnitude) or 0
-		entries[#entries + 1] = { text = "TP: " .. v.name .. " (" .. dist .. "m)", cb = function()
+		used[v.name] = true
+		local born = bornBtn(v.name)
+		entries[#entries + 1] = { text = "TP: " .. v.name .. (v.kage and (" - " .. v.kage) or "") .. " (" .. dist .. "m)" .. (v.approx and " ~" or ""), cb = function()
 			local r = root()
-			if not r then return end
-			pcall(tpTo, v.cf + Vector3.new(0, 8, 0))
+			if not r then note("sem personagem agora (escolha a vila primeiro)"); return end
+			local dest = landAt(v.cf)
+			pcall(tpTo, dest)
 			task.wait(0.4)
 			r = root()
 			if r and (r.Position - v.cf.Position).Magnitude > 150 then   -- nao chegou: tenta direto
-				pcall(function() r.CFrame = v.cf + Vector3.new(0, 8, 0) end)
+				pcall(function() r.CFrame = dest end)
 				task.wait(0.4)
 				r = root()
 				if r and (r.Position - v.cf.Position).Magnitude > 150 then note("teleporte nao pegou (servidor reverteu?) p/ " .. v.name) end
 			end
-		end }
+		end, text2 = born and "Nascer" or nil, cb2 = born }
+	end
+	if spawnOpen then   -- vilas da tela que ainda nao tem posicao conhecida: so da p/ nascer nelas
+		for _, it in ipairs(sc.items) do
+			if not used[it.name] then
+				entries[#entries + 1] = { text = "(sem posicao) " .. it.name .. " - " .. tostring(it.kage or "?"), cb = function() note("posicao de " .. it.name .. " desconhecida: nasca nela e use Fixar vila aqui") end,
+					text2 = "Nascer", cb2 = function() Spawn.click(it.b); task.wait(0.4); local s2 = Spawn.scan(); if s2 and s2.join then Spawn.click(s2.join) end end }
+			end
+		end
 	end
 	fillList(vlist, entries)
 	if not quiet or #vs ~= lastVN then
-		note(#vs == 0 and "0 vilas achadas: use Fixar vila aqui" or (#vs .. "/4 vilas neste servidor (" .. tostring(how) .. ")"))
+		note(#vs == 0 and "0 vilas achadas: use Fixar vila aqui" or (#vs .. "/4 vilas neste servidor (" .. tostring(how) .. ")" .. (#Spawn.names > 0 and (" | nomes da tela: " .. table.concat(Spawn.names, ", ")) or "")))
 	end
 	lastVN = #vs
 end
@@ -3067,6 +3813,10 @@ function Job.diagnose()
 		"vilas: " .. #vs .. "/4", "olhos no mapa: " .. #eyeCandidates(),
 		"executor: hook=" .. yn(hookmetamethod) .. " touch=" .. yn(firetouchinterest) .. " prompt=" .. yn(fireproximityprompt)
 			.. " click=" .. yn(fireclickdetector) .. " arquivos=" .. yn(writefile) .. " clip=" .. yn(setclipboard),
+		"executor2: nome=" .. tostring(identifyexecutor and select(1, identifyexecutor()) or "?") .. " conexoes=" .. yn(getconnections)
+			.. " firesignal=" .. yn(firesignal) .. " gethui=" .. yn(gethui) .. " newcclosure=" .. yn(newcclosure)
+			.. " teclado/mouse virtual=" .. (pcall(function() return game:GetService("VirtualInputManager").SendKeyEvent end) and "OK" or "-")
+			.. " toque=" .. tostring(game:GetService("UserInputService").TouchEnabled) .. " teclado=" .. tostring(game:GetService("UserInputService").KeyboardEnabled),
 	}
 	local txt = table.concat(L, "\n")
 	print("[NC diagnostico]\n" .. txt)
@@ -3140,7 +3890,7 @@ addButton(pages.Debug, "Carregar config", function() loadCfg(false) end)
 local function unload()
 	pcall(saveCfg)
 	for _, f in ipairs(features) do setFeature(f, false) end
-	logOn = false; learning = false
+	logOn = false; learning = false; Spawn.on = false
 	espClear(); nespClear(); iespClear(); eespClear()
 	for _, c in ipairs(conns) do c:Disconnect() end
 	local cam, h = Workspace.CurrentCamera, hum()
@@ -3152,10 +3902,36 @@ addButton(pages.Debug, "Descarregar tudo (salva a config)", unload)
 headBtn("X", -34, T.bad, unload)
 headBtn("-", -64, T.off, function() setOpen(false) end)
 
-setTab("Combate")
-refreshUI()
-setTheme(CFG.Theme)
-TweenService:Create(main, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-	{ Size = UDim2.fromOffset(420, 480), Position = UDim2.fromOffset(30, 80) }):Play()
-setFeature(byId.eyewatch, true)
-note("Pronto. Comece pelo Dump (aba Debug).")
+pcall(setTab, "Combate")
+pcall(refreshUI)
+pcall(setTheme, CFG.Theme)
+pcall(function()   -- tamanho que cabe na tela (celular tem pouca altura)
+	local cam = Workspace.CurrentCamera
+	local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+	local fw, fh = math.min(450, vp.X - 24), math.min(520, vp.Y - 36)
+	local small = vp.Y < 600
+	main.Size = UDim2.fromOffset(fw, fh)
+	main.Position = UDim2.fromOffset(small and 8 or 30, small and 6 or 70)
+end)
+pcall(setFeature, byId.eyewatch, true)
+pcall(Spawn.watch)
+note("Pronto. Comece pelo Diagnostico geral (aba Debug).")
+
+end, function(e) return (debug and debug.traceback) and debug.traceback(tostring(e), 2) or tostring(e) end)
+
+if __doomOk then
+	pcall(function() doomSplashFrame:FindFirstChildOfClass("TextBox").Text = "DOOM V2 carregado" end)
+	task.delay(2.5, function() pcall(function() doomSplash:Destroy() end) end)
+else
+	local msg = "DOOM V2 ERRO (me mande este texto):\n" .. tostring(__doomErr)
+	warn(msg); print(msg)
+	pcall(function() if setclipboard then setclipboard(msg) end end)
+	pcall(function()
+		local f, t = doomLabel(doomSplash, msg .. "\n\n(copiado p/ a area de transferencia se o executor deixar)", Color3.fromRGB(240, 80, 80), 40, 260)
+		doomSplashFrame:Destroy()
+		local close = Instance.new("TextButton")
+		close.Size = UDim2.fromOffset(60, 22); close.Position = UDim2.new(1, -66, 0, 4); close.Text = "fechar"; close.TextSize = 12
+		close.BackgroundColor3 = Color3.fromRGB(60, 20, 20); close.TextColor3 = Color3.new(1, 1, 1); close.Parent = f
+		close.MouseButton1Click:Connect(function() doomSplash:Destroy() end)
+	end)
+end
