@@ -37,6 +37,7 @@ pcall(function() if not game:IsLoaded() then game.Loaded:Wait() end; local P = g
 local doomSplash = doomGui("DOOMV2_LOAD")
 local doomSplashFrame = doomLabel(doomSplash, "DOOM V2 carregando...", Color3.fromRGB(0, 230, 100), 6, 30)
 local __doomOk, __doomErr = xpcall(function()
+local Z = {}
 local Players   = game:GetService("Players")
 local RS        = game:GetService("RunService")
 local UIS       = game:GetService("UserInputService")
@@ -119,8 +120,17 @@ EyeEspDist     = 0,
 EyeEspHL       = true,
 EyeEspAlert    = true,
 EyeKinds       = { rin = true, byak = true, mk = true, mke = true, sh = true, madara = true },
+BossAlert      = true,
+BossHeur       = true,
+BossMinHP      = 1500,
 AimOn          = false,
 AimName        = "",
+AimPart        = "head",
+AimSmooth      = 0,
+AimFov         = 0,
+AimVisible     = false,
+AimProj        = 0,
+AimSticky      = true,
 GuideLead      = 0.10,
 AimCamera      = true,
 AutoRelax      = true,
@@ -400,10 +410,10 @@ if fireclickdetector then fireclickdetector(d) else note("executor sem fireclick
 end
 end
 local ncache, nat = {}, 0
-local skipUntil = setmetatable({}, { __mode = "k" })
+Z.skipUntil = setmetatable({}, { __mode = "k" })
 local track = setmetatable({}, { __mode = "k" })
-local lastAtk = 0
-local function enemiesRaw(playersOnly)
+Z.lastAtk = 0
+function Z.enemiesRaw(playersOnly)
 local out = {}
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= LP and alive(p.Character) and root(p.Character) and not CFG.Ignore[p.Name]
@@ -431,12 +441,12 @@ return out
 end
 local function enemies(playersOnly)
 local now, out = os.clock(), {}
-for _, m in ipairs(enemiesRaw(playersOnly)) do
-if (skipUntil[m] or 0) < now then out[#out + 1] = m end
+for _, m in ipairs(Z.enemiesRaw(playersOnly)) do
+if (Z.skipUntil[m] or 0) < now then out[#out + 1] = m end
 end
 return out
 end
-local function trackHit(target)
+function Z.trackHit(target)
 local h, now = hum(target), os.clock()
 if not h then return end
 local e = track[target]
@@ -444,7 +454,7 @@ if not e then track[target] = { hp = h.Health, t = now }; return end
 if h.Health < e.hp then e.hp = h.Health; e.t = now
 elseif h.Health > e.hp then e.hp = h.Health end
 if now - e.t > CFG.TargetStuck then
-skipUntil[target] = now + 20; track[target] = nil
+Z.skipUntil[target] = now + 20; track[target] = nil
 note("alvo sem dano, ignorando " .. target.Name .. " por 20s")
 end
 end
@@ -495,7 +505,7 @@ end
 Smart.cur = best
 return best
 end
-local function pickTarget(list, range, filter)
+function Z.pickTarget(list, range, filter)
 if CFG.TargetMode == "smart" then return Smart.pick(list, range, filter) end
 if CFG.TargetMode ~= "lowhp" then return nearest(list, range, filter) end
 local r = root(); if not r then return nil end
@@ -509,7 +519,7 @@ end
 end
 return best
 end
-local function equip()
+function Z.equip()
 local h = hum(); if not h then return nil end
 local tool = LP.Character:FindFirstChildOfClass("Tool")
 if tool and (not CFG.WeaponPattern or matchAny(tool.Name, CFG.WeaponPattern)) then return tool end
@@ -520,10 +530,9 @@ end
 end
 return tool
 end
-local autoLearnAttack
 local UG = {}
 local Guide = { winScript = 0, winManual = 0, scriptUntil = 0, tAt = 0 }
-local function clickM1()
+function Z.clickM1()
 local ok = pcall(function()
 local vim = game:GetService("VirtualInputManager")
 local vs = (Workspace.CurrentCamera or {}).ViewportSize or Vector2.new(800, 600)
@@ -546,11 +555,11 @@ return
 end
 lk.t, lk.untilT = target, now + 0.8
 Guide.winScript = now + 0.7; Guide.force = target; Guide.scriptUntil = now + 0.25
-local ready = now - lastAtk >= CFG.AttackInterval
+local ready = now - Z.lastAtk >= CFG.AttackInterval
 local ug = CFG.UndergroundAttack and UG.surface ~= nil
 if ug then
 if not ready then
-if CFG.AttackInterval - (now - lastAtk) >= 0.7 then UG.hide(tr) end
+if CFG.AttackInterval - (now - Z.lastAtk) >= 0.7 then UG.hide(tr) end
 return
 end
 UG.surface(tr)
@@ -563,7 +572,7 @@ r.CFrame = CFrame.lookAt(r.Position, Vector3.new(tr.Position.X, r.Position.Y, tr
 end
 if not ready then return end
 end
-lastAtk = now; trackHit(target)
+Z.lastAtk = now; Z.trackHit(target)
 if CFG.AimCamera then
 local cam = Workspace.CurrentCamera
 if cam then pcall(function() cam.CFrame = CFrame.lookAt(cam.CFrame.Position, tr.Position) end) end
@@ -571,10 +580,10 @@ end
 if CFG.AttackRemote and CFG.AttackArgs then
 pcall(function() CFG.AttackRemote:FireServer(CFG.AttackArgs(target)) end)
 else
-if autoLearnAttack then autoLearnAttack(target) end
-local t = equip()
+if Z.autoLearnAttack then Z.autoLearnAttack(target) end
+local t = Z.equip()
 if t then t:Activate() end
-clickM1()
+Z.clickM1()
 end
 if ug then UG.later(tr) end
 end
@@ -588,11 +597,11 @@ end
 end
 return Core.tc
 end
-local stuck = setmetatable({}, { __mode = "k" })
-local function stuckSkip(i) local f = stuck[i]; return f ~= nil and (f.skip or 0) > os.clock() end
-local function stuckHit(i, tries, secs, what)
+Z.stuck = setmetatable({}, { __mode = "k" })
+function Z.stuckSkip(i) local f = Z.stuck[i]; return f ~= nil and (f.skip or 0) > os.clock() end
+function Z.stuckHit(i, tries, secs, what)
 local now = os.clock()
-local f = stuck[i] or { n = 0, t = now, lvl = 0 }; stuck[i] = f
+local f = Z.stuck[i] or { n = 0, t = now, lvl = 0 }; Z.stuck[i] = f
 if now - f.t > 30 then f.n = 0 end
 if now - (f.last or 0) > 300 then f.lvl = 0 end
 f.t = now; f.n += 1
@@ -603,12 +612,12 @@ f.skip = now + sk; f.last = now
 note(string.format("%s: sem resultado em %s; pulo por %ds", what or "alvo", tostring(i.Name), sk))
 end
 end
-local function nearestLoot(pats, accept)
+function Z.nearestLoot(pats, accept)
 local r = root(); if not r then return nil end
 local lo = CFG.AutoRelax and math.max(0.62, CFG.FuzzyMin - 0.14) or CFG.FuzzyMin
 local best, bs, bd
 for _, d in ipairs(toolDrops()) do
-if d.Parent and not stuckSkip(d) and not d.Parent:FindFirstChildOfClass("Humanoid") and (not accept or accept(d.Name)) then
+if d.Parent and not Z.stuckSkip(d) and not d.Parent:FindFirstChildOfClass("Humanoid") and (not accept or accept(d.Name)) then
 local sc = smartScore(d.Name, pats)
 if sc >= lo then
 local h = d:FindFirstChild("Handle") or d:FindFirstChildWhichIsA("BasePart")
@@ -620,7 +629,7 @@ end
 end
 end
 for _, e in ipairs(interactables()) do
-if e.inst.Parent and not stuckSkip(e.inst) and (not accept or accept(e.label)) then
+if e.inst.Parent and not Z.stuckSkip(e.inst) and (not accept or accept(e.label)) then
 local sc = smartScore(e.label, pats)
 if sc >= lo then
 local cf = posOf(e.inst)
@@ -636,7 +645,7 @@ noteAt.relax = os.clock(); note(string.format("nome aproximado aceito (%.0f%%): 
 end
 return best
 end
-local function partFor(inst)
+function Z.partFor(inst)
 if inst:IsA("BasePart") then return inst end
 if inst:IsA("Tool") then return inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart", true) end
 if inst:IsA("Model") then return inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true) end
@@ -648,21 +657,27 @@ p = p.Parent
 end
 return nil
 end
+function Z.inReach(inst, pos)
+local r = root(); if not r then return false end
+local pr = inst:IsA("ProximityPrompt") and inst or inst:FindFirstChildWhichIsA("ProximityPrompt", true)
+local reach = pr and math.max((pr.MaxActivationDistance or 10) - 2, 4) or 8
+return (pos - r.Position).Magnitude <= reach
+end
 local function pickup(inst)
 local r = root(); if not r then return end
 if inst:IsA("Tool") then
 local h = inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart")
 if not h then return end
-tpTo(h.CFrame + Vector3.new(0, 2, 0))
+if not Z.inReach(inst, h.Position) then tpTo(h.CFrame + Vector3.new(0, 2, 0)) end
 if firetouchinterest then
 firetouchinterest(r, h, 0); firetouchinterest(r, h, 1)
 end
 local pr = inst:FindFirstChildWhichIsA("ProximityPrompt", true) or inst:FindFirstChildWhichIsA("ClickDetector", true)
 if pr then task.wait(0.1); act(pr) end
 elseif inst:IsA("BasePart") or inst:IsA("Model") then
-local part = partFor(inst)
+local part = Z.partFor(inst)
 if not part then return end
-tpTo(part.CFrame + Vector3.new(0, 3, 0))
+if not Z.inReach(inst, part.Position) then tpTo(part.CFrame + Vector3.new(0, 3, 0)) end
 if firetouchinterest then firetouchinterest(r, part, 0); firetouchinterest(r, part, 1) end
 local pr = inst:FindFirstChildWhichIsA("ProximityPrompt", true) or inst:FindFirstChildWhichIsA("ClickDetector", true)
 if pr then task.wait(0.1); act(pr) end
@@ -674,8 +689,8 @@ task.wait(0.15)
 act(inst)
 end
 end
-local agecache = setmetatable({}, { __mode = "k" })
-local function ageOf(p)
+Z.agecache = setmetatable({}, { __mode = "k" })
+function Z.ageOf(p)
 if CFG.AgeResolver then
 local ok, v = pcall(CFG.AgeResolver, p)
 if ok and v ~= nil then return tostring(v) end
@@ -686,7 +701,7 @@ if v ~= nil then return tostring(v) end
 end
 local c = p.Character
 if c then
-local hit = agecache[p]
+local hit = Z.agecache[p]
 if hit and os.clock() - hit[1] < 3 then return hit[2] end
 local found = "?"
 local n = 0
@@ -699,7 +714,7 @@ or string.match(t, "age%s*[:%-]?%s*(%d+)") or string.match(t, "idade%s*[:%-]?%s*
 if v then found = v; break end
 end
 end
-agecache[p] = { os.clock(), found }
+Z.agecache[p] = { os.clock(), found }
 return found
 end
 return "?"
@@ -711,8 +726,8 @@ mk = { "mangekyo", "mangekyou", "manguekiou", "manguekyo", "mangekyu", "magekyo"
 et = { "eternal", "eterno", "eterna", "eternity" },
 sh = { "sharingan", "sharingam", "xaringan", "charingan", "sharigan", "sharingans" },
 }
-local TOMOEN = { one = 1, um = 1, uma = 1, two = 2, dois = 2, duas = 2, three = 3, tres = 3 }
-local function eyeStatus(name)
+Z.TOMOEN = { one = 1, um = 1, uma = 1, two = 2, dois = 2, duas = 2, three = 3, tres = 3 }
+function Z.eyeStatus(name)
 if Core.has(name, KW.rin) then return true, "", 1 end
 if Core.has(name, KW.mk) then
 if string.find(Core.eyeNorm(name), "etern", 1, true) then return true, "", 2 end
@@ -726,7 +741,7 @@ return true, "", (n >= 3) and 4 or ((n == 2) and 5 or 6)
 end
 return false, "nao reconhecido", nil
 end
-local EYE_STEMS = { "shar", "xar", "chari", "rinn", "rine", "mang", "magek", "bya", "biak", "kale", "calei", "tomo" }
+Z.EYE_STEMS = { "shar", "xar", "chari", "rinn", "rine", "mang", "magek", "bya", "biak", "kale", "calei", "tomo" }
 Core.LEET = { ["0"] = "o", ["1"] = "i", ["3"] = "e", ["4"] = "a", ["5"] = "s" }
 function Core.eyeNorm(name)
 local ln = normName(name)
@@ -741,7 +756,7 @@ end
 function Core.eyeQuick(name)
 local l = string.lower(name)
 if string.find(l, "%d") then l = Core.eyeNorm(name) end
-for _, st in ipairs(EYE_STEMS) do if string.find(l, st, 1, true) then return true end end
+for _, st in ipairs(Z.EYE_STEMS) do if string.find(l, st, 1, true) then return true end end
 return false
 end
 Core.ROMAN = { i = 1, ii = 2, iii = 3 }
@@ -750,7 +765,7 @@ local ln = Core.eyeNorm(name)
 local n = tonumber(string.match(ln, "(%d)%s*tomo")) or tonumber(string.match(ln, "tomo%a*%s*[x#]?%s*(%d)%f[%D]"))
 if n then return n end
 local w = string.match(ln, "(%a+)%s+tomo")
-if w and (TOMOEN[w] or Core.ROMAN[w]) then return TOMOEN[w] or Core.ROMAN[w] end
+if w and (Z.TOMOEN[w] or Core.ROMAN[w]) then return Z.TOMOEN[w] or Core.ROMAN[w] end
 if string.find(ln, "tomo", 1, true) and (string.find(ln, "tri", 1, true) or string.find(ln, "triple", 1, true)) then return 3 end
 local cand
 for d in string.gmatch(ln, "%f[%d](%d+)%f[%D]") do
@@ -769,21 +784,21 @@ if Core.has(name, KW.mk) then return string.find(ln, "etern", 1, true) and "mke"
 if Core.has(name, KW.sh) then return "sh", Core.tomoeOf(name) end
 return nil
 end
-local EYE_LABEL = { rin = "Rinnegan", byak = "Byakugan", mk = "Mangekyo", mke = "Mangekyo Eterno" }
+Z.EYE_LABEL = { rin = "Rinnegan", byak = "Byakugan", mk = "Mangekyo", mke = "Mangekyo Eterno" }
 function Core.eyeLabel(kind, n)
 if kind == "sh" then return "Sharingan " .. (n and (n .. " tomoe") or "? tomoe") end
-return EYE_LABEL[kind] or tostring(kind)
+return Z.EYE_LABEL[kind] or tostring(kind)
 end
 function Core.eyeShow(kind, n)
 if not kind then return false end
 if kind == "sh" and n and n < (CFG.EspMinTomoe or 3) then return false end
 return true
 end
-local EYE_COLOR = { rin = Color3.fromRGB(190, 110, 255), byak = Color3.fromRGB(200, 230, 255), mk = Color3.fromRGB(255, 90, 90),
+Z.EYE_COLOR = { rin = Color3.fromRGB(190, 110, 255), byak = Color3.fromRGB(200, 230, 255), mk = Color3.fromRGB(255, 90, 90),
 mke = Color3.fromRGB(255, 40, 80), sh = Color3.fromRGB(80, 255, 140), madara = Color3.fromRGB(255, 200, 60) }
 function Core.eyeColor(kind, n)
 if kind == "sh" and not n then return Color3.fromRGB(255, 170, 60) end
-return EYE_COLOR[kind] or Color3.fromRGB(255, 255, 255)
+return Z.EYE_COLOR[kind] or Color3.fromRGB(255, 255, 255)
 end
 Core.ec, Core.et = {}, 0
 local function eyeCandidates()
@@ -792,7 +807,7 @@ Core.et = os.clock()
 local out, seen, seenPart = {}, {}, {}
 local function add(inst, name, isPrompt, need)
 if seen[inst] or #out >= 150 then return end
-local part = partFor(inst)
+local part = Z.partFor(inst)
 if not part or seenPart[part] then return end
 if not isPrompt then
 local a = inst
@@ -807,7 +822,7 @@ end
 if inst:IsA("Decal") or inst:IsA("Texture") or inst:IsA("Attachment") then return end
 end
 seen[inst] = true; seenPart[part] = true
-local ok, why, rank = eyeStatus(name)
+local ok, why, rank = Z.eyeStatus(name)
 local kind, tn = Core.eyeKind(name)
 out[#out + 1] = { inst = inst, part = part, name = name, ok = ok, why = why, rank = rank, needBag = need,
 kind = kind, tomoe = tn, show = Core.eyeShow(kind, tn), label = kind and Core.eyeLabel(kind, tn) or name }
@@ -912,7 +927,7 @@ end
 end
 return out
 end
-local function bestEye()
+function Z.bestEye()
 local r = root(); if not r then return nil end
 local nb, nr, nd, fb, fr, fd
 for _, c in ipairs(eyeCandidates()) do
@@ -1029,7 +1044,9 @@ tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.TextScaled = 
 tl.TextColor3 = Color3.fromRGB(120, 255, 180); tl.TextStrokeTransparency = 0; tl.Parent = bb
 o = { bb = bb, tl = tl }; iesp[d] = o
 end
-o.tl.Text = d.Name .. " " .. (r and math.floor((h.Position - r.Position).Magnitude) or 0) .. "m"
+local dd = r and math.floor((h.Position - r.Position).Magnitude) or 0
+o.tl.Text = d.Name .. " " .. dd .. "m"
+o.tl.TextTransparency = dd > 300 and 0.4 or 0
 end
 end
 end
@@ -1102,10 +1119,10 @@ for i in pairs(eesp) do if not seen[i] then eespDrop(i) end end
 Core.eyeSum = { counts = counts, nearest = nearest and (nearest.label .. " " .. math.floor(nd) .. "m") or nil, at = os.clock() }
 end }
 end
-local DIGITS = { ["0"] = "Zero", ["1"] = "One", ["2"] = "Two", ["3"] = "Three", ["4"] = "Four",
+Z.DIGITS = { ["0"] = "Zero", ["1"] = "One", ["2"] = "Two", ["3"] = "Three", ["4"] = "Four",
 ["5"] = "Five", ["6"] = "Six", ["7"] = "Seven", ["8"] = "Eight", ["9"] = "Nine" }
 local function tapKey(name)
-local ok, code = pcall(function() return Enum.KeyCode[DIGITS[name] or string.upper(name)] end)
+local ok, code = pcall(function() return Enum.KeyCode[Z.DIGITS[name] or string.upper(name)] end)
 if not ok or not code then note("tecla invalida: " .. tostring(name)); return end
 local vim = game:GetService("VirtualInputManager")
 Guide.winScript = os.clock() + 0.7; Guide.scriptUntil = os.clock() + 0.25
@@ -1480,7 +1497,7 @@ end
 return true
 end
 local function ageNumber()
-local m = string.match(ageOf(LP), "%d+%.?%d*")
+local m = string.match(Z.ageOf(LP), "%d+%.?%d*")
 return m and tonumber(m) or nil
 end
 function doSave()
@@ -1580,7 +1597,7 @@ end
 end
 end }
 end
-local lastFight = 0
+Z.lastFight = 0
 def { id = "autojutsu", label = "Auto jutsu (1-4) + modo (E)", every = 0.2,
 gate = function()
 if #CFG.JutsuKeys == 0 then return "CFG.JutsuKeys vazio" end
@@ -1591,8 +1608,8 @@ local tgt = nearest(enemies(false), CFG.Range)
 if not tgt then return end
 local now = os.clock()
 Guide.force = tgt
-if now - lastFight > 10 or Mode.state() == "ready" then if Mode.press() then task.wait(0.3) end end
-lastFight = now
+if now - Z.lastFight > 10 or Mode.state() == "ready" then if Mode.press() then task.wait(0.3) end end
+Z.lastFight = now
 if now - (noteAt.jutsu or 0) < CFG.JutsuInterval then return end
 noteAt.jutsu = now
 local run = UG.run or function(_, f) f() end
@@ -1661,11 +1678,11 @@ end)
 end
 end }
 local esp = {}
-local function espClear()
+function Z.espClear()
 for _, o in pairs(esp) do pcall(function() o.hl:Destroy(); o.bb:Destroy() end) end
 esp = {}
 end
-def { id = "esp", label = "ESP players (+idade)", every = 0.3, stop = espClear, step = function()
+def { id = "esp", label = "ESP players (+idade)", every = 0.3, stop = Z.espClear, step = function()
 local me = root()
 for p, o in pairs(esp) do
 if not p.Parent or not p.Character or o.char ~= p.Character then
@@ -1691,16 +1708,20 @@ o = { hl = hl, bb = bb, tl = tl, char = c }; esp[p] = o
 end
 local h = hum(c)
 local dist = me and math.floor((root(c).Position - me.Position).Magnitude) or 0
+local ek, en = Core.playerEyeKind(p)
 o.tl.Text = string.format("%s [%d/%d] %dm | idade: %s", p.Name,
-math.floor(h.Health), math.floor(h.MaxHealth), dist, ageOf(p))
-o.hl.OutlineColor = Color3.fromHSV(math.clamp(h.Health / h.MaxHealth, 0, 1) * 0.33, 1, 1)
+math.floor(h.Health), math.floor(h.MaxHealth), dist, Z.ageOf(p)) .. (ek and ("\n<" .. Core.eyeLabel(ek, en) .. ">") or "")
+local hf = math.clamp(h.Health / math.max(h.MaxHealth, 1), 0, 1)
+o.hl.OutlineColor = ek and Core.eyeColor(ek, en) or Color3.fromHSV(hf * 0.33, 1, 1)
+o.tl.TextColor3 = ek and Core.eyeColor(ek, en) or ((hf < 0.35) and Color3.fromRGB(255, 120, 120) or Color3.new(1, 1, 1))
+o.bb.Size = ek and UDim2.fromOffset(190, 48) or UDim2.fromOffset(180, 36)
 elseif esp[p] then
 pcall(function() esp[p].hl:Destroy(); esp[p].bb:Destroy() end); esp[p] = nil
 end
 end
 end }
 def { id = "kill", label = "Auto kill", every = 0.15, step = function()
-local t = pickTarget(enemies(false), CFG.Range)
+local t = Z.pickTarget(enemies(false), CFG.Range)
 if t then attack(t) end
 end }
 local cool = setmetatable({}, { __mode = "k" })
@@ -1708,12 +1729,14 @@ for _, kind in ipairs({ "wood", "stone", "bone", "rope", "cloth" }) do
 def { id = "farm_" .. kind, label = "Auto farm " .. kind, every = 0.5, step = function()
 local r = root(); if not r then return end
 local best, bs, bd
+local group = {}
 for _, e in ipairs(interactables()) do
-if e.inst.Parent and not stuckSkip(e.inst) and os.clock() - (cool[e.inst] or 0) > CFG.FarmCooldown then
+if e.inst.Parent and not Z.stuckSkip(e.inst) and os.clock() - (cool[e.inst] or 0) > CFG.FarmCooldown then
 local sc = smartScore(e.label, CFG.Resources[kind])
 if sc >= CFG.FuzzyMin then
 local cf = posOf(e.inst)
 if cf then
+group[#group + 1] = { e = e, cf = cf }
 local d = (cf.Position - r.Position).Magnitude
 if isBetter(sc, d, bs, bd) then best, bs, bd = e, sc, d end
 end
@@ -1727,22 +1750,29 @@ note("farm " .. kind .. ": 0 alvos (ajuste CFG.Resources." .. kind .. ")")
 end
 return
 end
-tpTo(posOf(best.inst) + Vector3.new(0, 3, 0))
+local bcf = posOf(best.inst)
+if bcf and not Z.inReach(best.inst, bcf.Position) then tpTo(bcf + Vector3.new(0, 3, 0)) end
 task.wait(0.15); act(best.inst)
 cool[best.inst] = os.clock()
-stuckHit(best.inst, 8, 30, "farm " .. kind)
+Z.stuckHit(best.inst, 8, 30, "farm " .. kind)
+local rr, n = root(), 0
+for _, g in ipairs(group) do
+if rr and g.e ~= best and n < 6 and g.e.inst.Parent and Z.inReach(g.e.inst, g.cf.Position) then
+act(g.e.inst); cool[g.e.inst] = os.clock(); n += 1; task.wait(0.1)
+end
+end
 end }
 end
-local function pvpAccept()
+function Z.pvpAccept()
 local pats = {}
 for _, p in ipairs(CFG.PvpLoot) do pats[#pats + 1] = p end
 for _, p in ipairs(CFG.ArmorHigher) do pats[#pats + 1] = p end
 return pats
 end
 def { id = "pvp", label = "Auto farm PvP (loot)", every = 0.25, step = function()
-local loot = nearestLoot(pvpAccept())
-if loot then pickup(loot); stuckHit(loot, 5, 60, "loot pvp"); return end
-local t = pickTarget(enemies(true), CFG.PvpRange)
+local loot = Z.nearestLoot(Z.pvpAccept())
+if loot then pickup(loot); Z.stuckHit(loot, 5, 60, "loot pvp"); return end
+local t = Z.pickTarget(enemies(true), CFG.PvpRange)
 if t then attack(t) end
 end }
 def { id = "boss", label = "Auto espadas de boss", every = 0.25, step = function()
@@ -1753,16 +1783,22 @@ for _, x in ipairs(b.drop) do dropPats[#dropPats + 1] = x end
 for _, x in ipairs(b.boss) do bossPats[#bossPats + 1] = x end
 end
 end
-local loot = nearestLoot(dropPats)
-if loot then pickup(loot); stuckHit(loot, 5, 60, "loot boss"); return end
-local t = nearest(enemies(false), 1e5, function(m) return matchAny(m.Name, bossPats) end)
+local loot = Z.nearestLoot(dropPats)
+if loot then pickup(loot); Z.stuckHit(loot, 5, 60, "loot boss"); return end
+local t = nearest(enemies(false), 1e5, function(m)
+if matchAny(m.Name, bossPats) then return true end
+local k = Z.Boss.id(m)
+local bt = k and CFG.BossTargets[k]
+return bt ~= nil and bt.on
+end)
 if t then attack(t) elseif os.clock() - (noteAt.boss or 0) > 10 then
 noteAt.boss = os.clock(); note("boss: nenhum boss casou (ajuste CFG.BossTargets)")
 end
 end }
-local MADARA = { "madara" }
+Z.MADARA = { "madara" }
 local bag = {}
-local function hasBag()
+do
+function Z.hasBag()
 for _, c in ipairs({ LP.Backpack, LP.Character }) do
 if c then
 for _, t in ipairs(c:GetChildren()) do
@@ -1772,11 +1808,11 @@ end
 end
 return false
 end
-hasBagNow = hasBag
+hasBagNow = Z.hasBag
 local bagTries, bagAt, bagWarned = 0, 0, false
-local CRAFT_P = { "craft", "crafting", "fabricar", "bancada", "workbench", "forja", "forge" }
-local function ensureBag()
-if hasBag() then bagTries = 0; return true end
+Z.CRAFT_P = { "craft", "crafting", "fabricar", "bancada", "workbench", "forja", "forge" }
+function Z.ensureBag()
+if Z.hasBag() then bagTries = 0; return true end
 local craft = CFG.EyeBagCraft
 if not craft and bag.r then craft = function() bag.r:FireServer(table.unpack(bag.args, 1, bag.args.n)) end end
 if not craft then
@@ -1785,7 +1821,7 @@ if bagTries < 3 and os.clock() - bagAt >= 8 then
 local r, bd = root(), nil
 for _, e in ipairs(interactables()) do
 local cf = r and e.inst.Parent and posOf(e.inst)
-if cf and (smartScore(e.label, CRAFT_P) >= 0.9 or smartScore(e.inst.Parent.Name, CRAFT_P) >= 0.9) then
+if cf and (smartScore(e.label, Z.CRAFT_P) >= 0.9 or smartScore(e.inst.Parent.Name, Z.CRAFT_P) >= 0.9) then
 local d = (cf.Position - r.Position).Magnitude
 if not bd or d < bd then station, bd = e.inst, d end
 end
@@ -1807,8 +1843,9 @@ pcall(craft)
 end
 return false
 end
+end
 function Core.eyeGo(inst)
-local part = partFor(inst); local r = root()
+local part = Z.partFor(inst); local r = root()
 if not (part and r) then return end
 local isPrompt = inst:IsA("ProximityPrompt")
 local reach = isPrompt and inst.MaxActivationDistance or 10
@@ -1832,8 +1869,8 @@ elseif inst:IsA("Tool") then pickup(inst)
 else act(inst) end
 end
 def { id = "eyes", label = "Auto get olhos (prioridade)", every = 0.3, step = function()
-if not ensureBag() then return end
-local drop, dr, dd = bestEye()
+if not Z.ensureBag() then return end
+local drop, dr, dd = Z.bestEye()
 local pl, pr, pd
 local r = root()
 if CFG.EyeOf and r then
@@ -1841,7 +1878,7 @@ for _, p in ipairs(Players:GetPlayers()) do
 if p ~= LP and alive(p.Character) and root(p.Character) and not CFG.Ignore[p.Name] then
 local ok, nm = pcall(CFG.EyeOf, p)
 if ok and nm then
-local _, _, rk = eyeStatus(tostring(nm))
+local _, _, rk = Z.eyeStatus(tostring(nm))
 if rk then
 local d = (root(p.Character).Position - r.Position).Magnitude
 if not pr or rk < pr or (rk == pr and d < pd) then pl, pr, pd = p.Character, rk, d end
@@ -1868,7 +1905,7 @@ end
 return
 end
 if CFG.EyesFromMadara then
-local t = nearest(enemies(false), 1e5, function(m) return matchAny(m.Name, MADARA) end)
+local t = nearest(enemies(false), 1e5, function(m) return matchAny(m.Name, Z.MADARA) end)
 if t then attack(t) end
 end
 end }
@@ -1876,7 +1913,7 @@ do
 local RANKN = { "Rinnegan", "Mangekyo Eterno", "Mangekyo" }
 local function strRank(str)
 if type(str) ~= "string" or #str > 80 then return nil end
-local ok, _, rk = eyeStatus(str)
+local ok, _, rk = Z.eyeStatus(str)
 if ok and rk and rk <= 3 then return rk end
 return nil
 end
@@ -1934,7 +1971,7 @@ end
 local hunt, huntSkip, alerted, scanAt = { state = "idle" }, {}, {}, 0
 local huntAsk = { ok = {}, ask = {} }
 local function setKey(name, down)
-local ok, code = pcall(function() return Enum.KeyCode[DIGITS[name] or string.upper(name)] end)
+local ok, code = pcall(function() return Enum.KeyCode[Z.DIGITS[name] or string.upper(name)] end)
 if ok and code then pcall(function() game:GetService("VirtualInputManager"):SendKeyEvent(down, code, false, game) end) end
 end
 local function chakraFrac()
@@ -2002,7 +2039,7 @@ if retreatBusy then return end
 local p = hunt.p
 if not p or not p.Parent then huntEnd("alvo saiu do jogo; voltando as tarefas"); return end
 if hunt.state == "bag" then
-if ensureBag() or now - hunt.bagT > 20 then hunt.state = "kill"; hunt.t0 = now end
+if Z.ensureBag() or now - hunt.bagT > 20 then hunt.state = "kill"; hunt.t0 = now end
 return
 end
 if hunt.state == "kill" then
@@ -2301,6 +2338,73 @@ local vu = game:GetService("VirtualUser")
 af.c = LP.Idled:Connect(function() vu:CaptureController(); vu:ClickButton2(Vector2.new()) end)
 end,
 stop = function() if af.c then af.c:Disconnect(); af.c = nil end end }
+Z.Boss = { cache = setmetatable({}, { __mode = "k" }), seen = setmetatable({}, { __mode = "k" }) }
+Z.BossDefs = {
+{ key = "samehada", label = "Kisame", pats = { "kisame", "kizame", "kisami", "kisamee", "hoshigaki", "samehada", "samehade", "shark man", "homem tubarao" } },
+{ key = "zabuza", label = "Zabuza", pats = { "zabuza", "zabusa", "zabuzza", "zabuza momochi", "momochi", "kubikiri", "kubikiribocho", "demon of the mist", "demonio da nevoa" } },
+{ key = "madara", label = "Madara", pats = { "madara", "madarah", "uchiha madara", "madara uchiha" } },
+}
+function Z.Boss.names(m)
+local out, n = { m.Name }, 0
+local h = hum(m)
+if h and h.DisplayName ~= "" and h.DisplayName ~= m.Name then out[#out + 1] = h.DisplayName end
+for _, v in pairs(m:GetAttributes()) do if type(v) == "string" and #v < 60 then out[#out + 1] = v end end
+for _, d in ipairs(m:GetDescendants()) do
+n += 1; if n > 250 then break end
+if (d:IsA("TextLabel") or d:IsA("TextBox")) and #d.Text > 0 and #d.Text < 60 then out[#out + 1] = d.Text
+elseif d:IsA("StringValue") and #d.Value < 60 then out[#out + 1] = d.Value
+elseif d:IsA("Tool") then out[#out + 1] = d.Name end
+end
+return out
+end
+function Z.Boss.id(m)
+local c = Z.Boss.cache[m]
+if c and os.clock() - c.t < 4 then return c.k, c.l, c.s, c.w end
+if Players:GetPlayerFromCharacter(m) then return nil end
+local bk, bl, bs, bw
+local nm = Z.Boss.names(m)
+for _, def in ipairs(Z.BossDefs) do
+for _, name in ipairs(nm) do
+local sc = smartScore(name, def.pats)
+if sc >= math.max(CFG.FuzzyMin, 0.85) and (not bs or sc > bs) then bk, bl, bs, bw = def.key, def.label, sc, "nome parecido: " .. name end
+end
+end
+if not bk then
+for _, name in ipairs(nm) do
+local ln = normName(name)
+if string.find(ln, "boss", 1, true) or string.find(ln, "chefe", 1, true) then bk, bl, bs, bw = "boss", "Boss", 0.5, "texto: " .. name; break end
+end
+end
+if not bk and CFG.BossHeur then
+local h = hum(m)
+if h and h.MaxHealth >= CFG.BossMinHP then bk, bl, bs, bw = "unknown", "Boss?", 0.3, "vida alta " .. math.floor(h.MaxHealth) end
+end
+Z.Boss.cache[m] = { t = os.clock(), k = bk, l = bl, s = bs, w = bw }
+return bk, bl, bs, bw
+end
+function Z.Boss.scan()
+local me, out = root(), {}
+for _, m in ipairs(enemies(false)) do
+if not Players:GetPlayerFromCharacter(m) then
+local k, l, sc, why = Z.Boss.id(m)
+local rt, h = root(m), hum(m)
+if k and rt then
+out[#out + 1] = { m = m, key = k, label = l, name = m.Name, why = why, hp = h and math.floor(h.Health) or 0,
+max = h and math.floor(h.MaxHealth) or 0, dist = me and math.floor((rt.Position - me.Position).Magnitude) or 0 }
+end
+end
+end
+table.sort(out, function(a, b) return a.dist < b.dist end)
+return out
+end
+def { id = "bosswatch", label = "Vigiar bosses (avisa quando spawnar)", every = 2, step = function()
+for _, b in ipairs(Z.Boss.scan()) do
+if not Z.Boss.seen[b.m] then
+Z.Boss.seen[b.m] = true
+if CFG.BossAlert then note("BOSS: " .. b.label .. (b.name ~= b.label and (" (" .. b.name .. ")") or "") .. " a " .. b.dist .. "m") end
+end
+end
+end }
 local nesp = {}
 local function nespDrop(m)
 local o = nesp[m]
@@ -2312,7 +2416,8 @@ local me, seen, count, bp = root(), {}, 0, bossPats()
 for _, m in ipairs(enemies(false)) do
 if not Players:GetPlayerFromCharacter(m) and count < 60 then
 count += 1; seen[m] = true
-local isBoss = matchAny(m.Name, bp)
+local bk, bl = Z.Boss.id(m)
+local isBoss = bk ~= nil or matchAny(m.Name, bp)
 local o = nesp[m]
 if not o then
 local hl = Instance.new("Highlight")
@@ -2329,8 +2434,8 @@ local col = isBoss and Color3.fromRGB(255, 140, 0) or Color3.fromRGB(255, 220, 6
 o.hl.OutlineColor = col; o.tl.TextColor3 = col
 local h = hum(m)
 local dist = me and math.floor((root(m).Position - me.Position).Magnitude) or 0
-o.tl.Text = string.format("%s%s [%d] %dm", isBoss and "BOSS " or "", m.Name,
-h and math.floor(h.Health) or 0, dist)
+local shown = bl and (bl .. ((m.Name ~= bl and bk ~= "unknown" and bk ~= "boss") and (" (" .. m.Name .. ")") or (bk == "unknown" and (" " .. m.Name) or ""))) or m.Name
+o.tl.Text = string.format("%s%s [%d] %dm", isBoss and "BOSS " or "", shown, h and math.floor(h.Health) or 0, dist)
 end
 end
 for m in pairs(nesp) do
@@ -2455,7 +2560,7 @@ local logOn, hooked, learning = false, false, false
 local learnData = {}
 local learnLast
 local macro = {}
-local function fmtArg(v)
+function Z.fmtArg(v)
 local t = typeof(v)
 if t == "Instance" then return v:GetFullName() end
 if t == "table" then return "{table}" end
@@ -2472,7 +2577,7 @@ local args = table.pack(...)
 pcall(function()
 if logOn then
 local parts = {}
-for i = 1, args.n do parts[i] = fmtArg(args[i]) end
+for i = 1, args.n do parts[i] = Z.fmtArg(args[i]) end
 print(string.format("[NC remote] %s:%s(%s)", self:GetFullName(), m, table.concat(parts, ", ")))
 end
 if learning then
@@ -2492,12 +2597,12 @@ end))
 hooked = true
 return true
 end
-local function setRemoteLog(on)
+function Z.setRemoteLog(on)
 if on and not ensureHook() then return end
 logOn = on
 note("Remote log " .. (on and "ON" or "OFF"))
 end
-local function installAttack(remote, tpl)
+function Z.installAttack(remote, tpl)
 CFG.AttackRemote = remote
 CFG.AttackArgs = function(target)
 local out = {}
@@ -2515,10 +2620,10 @@ end
 return table.unpack(out, 1, tpl.n)
 end
 end
-local autoTries = 0
-function autoLearnAttack(target)
-if CFG.AttackRemote or autoTries >= 4 or learning or not ensureHook() then return end
-autoTries += 1
+Z.autoTries = 0
+function Z.autoLearnAttack(target)
+if CFG.AttackRemote or Z.autoTries >= 4 or learning or not ensureHook() then return end
+Z.autoTries += 1
 learnData = {}; learning = true
 task.delay(0.7, function()
 learning = false
@@ -2532,10 +2637,10 @@ break
 end
 end
 end
-if bestR then installAttack(bestR, bestE.args); note("ataque auto-aprendido: " .. bestR.Name) end
+if bestR then Z.installAttack(bestR, bestE.args); note("ataque auto-aprendido: " .. bestR.Name) end
 end)
 end
-local function learnAttack(secs)
+function Z.learnAttack(secs)
 if not ensureHook() then return end
 learnData = {}; learning = true
 note("Aprendendo: ataque um inimigo por " .. secs .. "s (de novo e de novo)")
@@ -2550,13 +2655,13 @@ end
 if not best then note("Aprendizado: nenhum FireServer capturado"); return end
 local tpl = learnData[best].args
 local parts = {}
-for i = 1, tpl.n do parts[i] = fmtArg(tpl[i]) end
+for i = 1, tpl.n do parts[i] = Z.fmtArg(tpl[i]) end
 print("[NC learn] escolhido: " .. best:GetFullName() .. "(" .. table.concat(parts, ", ") .. ")")
-installAttack(best, tpl)
+Z.installAttack(best, tpl)
 note("Ataque aprendido: " .. best.Name .. " (confira no console)")
 end)
 end
-local function learnMacro(secs)
+function Z.learnMacro(secs)
 if not ensureHook() then return end
 learnData = {}; learnLast = nil; learning = true
 note("Gravando: faca a acao UMA vez (" .. secs .. "s)")
@@ -2568,7 +2673,7 @@ macro.r, macro.args = learnLast.r, learnLast.args
 note("Acao gravada: " .. macro.r.Name)
 end)
 end
-local function learnSave(secs)
+function Z.learnSave(secs)
 if not ensureHook() then return end
 learnData = {}; learnLast = nil; learning = true
 note("Gravando: faca a acao de SALVAR o personagem UMA vez (" .. secs .. "s)")
@@ -2816,9 +2921,41 @@ function Guide.active()
 local now = os.clock()
 return Guide.on and (CFG.AimOn or (CFG.GuideScript and now < Guide.winScript) or (CFG.GuideManual and now < Guide.winManual))
 end
+function Guide.point(c)
+local rt = root(c)
+local part = (CFG.AimPart == "head" and c:FindFirstChild("Head")) or rt
+if not (part and part:IsA("BasePart")) then part = rt end
+if not part then return nil end
+local me = root()
+local travel = (CFG.AimProj > 0 and me) and ((part.Position - me.Position).Magnitude / CFG.AimProj) or 0
+local vel = rt and rt.AssemblyLinearVelocity or Vector3.zero
+return part, part.Position + vel * (CFG.GuideLead + travel)
+end
 function Guide.find()
 local r = root(); if not r then return nil end
+local cam = Workspace.CurrentCamera
 local q = normName(CFG.AimName or "")
+local function passes(c, tr)
+if cam and CFG.AimFov > 0 then
+local dir = tr.Position - cam.CFrame.Position
+if dir.Magnitude > 0.1 and math.deg(math.acos(math.clamp(cam.CFrame.LookVector:Dot(dir.Unit), -1, 1))) > CFG.AimFov / 2 then return false end
+end
+if cam and CFG.AimVisible then
+local ok, hit = pcall(function()
+local rp = RaycastParams.new()
+rp.FilterType = Enum.RaycastFilterType.Exclude
+rp.FilterDescendantsInstances = { LP.Character }
+return Workspace:Raycast(cam.CFrame.Position, tr.Position - cam.CFrame.Position, rp)
+end)
+if ok and hit and not hit.Instance:IsDescendantOf(c) then return false end
+end
+return true
+end
+local st = Guide.stick
+if q == "" and CFG.AimSticky and st and st.Parent and alive(st) and root(st)
+and (root(st).Position - r.Position).Magnitude <= CFG.GuideRange and passes(st, root(st)) then
+return st
+end
 local best, bs
 for _, p in ipairs(Players:GetPlayers()) do
 local c = p.Character
@@ -2827,7 +2964,7 @@ if p ~= LP and tr and alive(c) then
 local d = (tr.Position - r.Position).Magnitude
 local sc
 if q == "" then
-if d <= CFG.GuideRange then sc = -d end
+if d <= CFG.GuideRange and passes(c, tr) then sc = -d end
 else
 local a, b = normName(p.Name), normName(p.DisplayName)
 if a == q or b == q then sc = 3
@@ -2840,6 +2977,7 @@ end
 if sc and (not bs or sc > bs) then best, bs = c, sc end
 end
 end
+Guide.stick = best
 return best
 end
 function Guide.pick()
@@ -2851,9 +2989,9 @@ if not (r and cam) then Guide.t = nil; return nil end
 if CFG.AimOn then
 local t = Guide.find()
 Guide.t = t
-local tr = t and root(t)
-if tr then Guide.aim, Guide.part = tr.Position + tr.AssemblyLinearVelocity * CFG.GuideLead, tr
-else Guide.aim, Guide.part = nil, nil end
+local part, aimAt
+if t then part, aimAt = Guide.point(t) end
+Guide.aim, Guide.part = aimAt, part
 return t
 end
 if now < Guide.winScript and Guide.force and alive(Guide.force) and root(Guide.force) then Guide.t = Guide.force; return Guide.t end
@@ -2882,7 +3020,7 @@ function Guide.rewrite(args)
 local t = Guide.pick()
 local tr, r = t and root(t), root()
 if not (tr and r) then return false end
-local aim = tr.Position + tr.AssemblyLinearVelocity * CFG.GuideLead
+local aim = (CFG.AimOn and Guide.aim) or (tr.Position + tr.AssemblyLinearVelocity * CFG.GuideLead)
 local changed = false
 for i = 1, args.n do
 local v, ty = args[i], typeof(args[i])
@@ -2892,7 +3030,7 @@ elseif ty == "CFrame" then
 args[i] = ((v.Position - r.Position).Magnitude < 15) and CFrame.lookAt(v.Position, aim) or CFrame.new(aim); changed = true
 elseif ty == "Instance" then
 if v:IsA("BasePart") and not (LP.Character and v:IsDescendantOf(LP.Character)) and not v:IsDescendantOf(LP.Backpack) then
-args[i] = tr; changed = true
+args[i] = (CFG.AimOn and Guide.part) or tr; changed = true
 elseif v:IsA("Model") and v ~= LP.Character and v:FindFirstChildOfClass("Humanoid") then
 args[i] = t; changed = true
 end
@@ -2924,7 +3062,7 @@ conn1 = UIS.InputBegan:Connect(function(i)
 if os.clock() < Guide.scriptUntil then return end
 local hit = (i.UserInputType == Enum.UserInputType.MouseButton1)
 if not hit and i.UserInputType == Enum.UserInputType.Keyboard then
-for _, k in ipairs(CFG.JutsuKeys) do if i.KeyCode.Name == (DIGITS[k] or string.upper(k)) then hit = true end end
+for _, k in ipairs(CFG.JutsuKeys) do if i.KeyCode.Name == (Z.DIGITS[k] or string.upper(k)) then hit = true end end
 if CFG.ModeKey and i.KeyCode.Name == string.upper(CFG.ModeKey) then hit = true end
 end
 if hit then Guide.winManual = os.clock() + 0.7 end
@@ -2932,7 +3070,10 @@ end)
 conn2 = RS.RenderStepped:Connect(function()
 if (CFG.GuideCamera or CFG.AimOn) and Guide.active() and Guide.aim then
 local cam = Workspace.CurrentCamera
-if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, Guide.aim) end
+if cam then
+local want = CFrame.lookAt(cam.CFrame.Position, Guide.aim)
+cam.CFrame = (CFG.AimOn and CFG.AimSmooth > 0) and cam.CFrame:Lerp(want, 1 - math.clamp(CFG.AimSmooth, 0, 0.95)) or want
+end
 end
 end)
 end,
@@ -2943,7 +3084,7 @@ if conn2 then conn2:Disconnect(); conn2 = nil end
 end,
 step = function() if Guide.active() or os.clock() < Guide.winManual + 1 then Guide.tAt = 0; Guide.pick() end end }
 end
-local function nameCats()
+function Z.nameCats()
 local R, c = CFG.Resources, {}
 local function add(label, term, pats) if term then c[#c + 1] = { label = label, term = term, pats = pats } end end
 add("wood", R.wood[1], R.wood); add("stone", R.stone[1], R.stone); add("bone", R.bone[1], R.bone)
@@ -2956,7 +3097,7 @@ for k, t in pairs(CFG.BossTargets) do add("boss " .. k, t.boss[1], t.boss); add(
 table.sort(c, function(a, b) return a.label < b.label end)
 return c
 end
-local function universe()
+function Z.universe()
 local names, seen = {}, {}
 local function add(n) if n and n ~= "" and #n <= 60 and not seen[n] then seen[n] = true; names[#names + 1] = n end end
 for _, d in ipairs(Workspace:GetDescendants()) do
@@ -2969,7 +3110,7 @@ if c then for _, t in ipairs(c:GetChildren()) do add(t.Name) end end
 end
 return names
 end
-local function topNames(names, pats)
+function Z.topNames(names, pats)
 local list = {}
 for _, n in ipairs(names) do
 local sc = smartScore(n, pats)
@@ -2978,10 +3119,10 @@ end
 table.sort(list, function(a, b) return a[2] > b[2] end)
 return list
 end
-local function analyzeNames(adopt)
-local names, lines, adopted = universe(), {}, 0
-for _, cat in ipairs(nameCats()) do
-local list = topNames(names, cat.pats)
+function Z.analyzeNames(adopt)
+local names, lines, adopted = Z.universe(), {}, 0
+for _, cat in ipairs(Z.nameCats()) do
+local list = Z.topNames(names, cat.pats)
 local parts = {}
 for i = 1, math.min(3, #list) do parts[i] = string.format("%s (%.2f)", list[i][1], list[i][2]) end
 local best = list[1]
@@ -2997,10 +3138,10 @@ print(txt)
 if setclipboard then pcall(setclipboard, txt) end
 note(adopt and (adopted .. " nome(s) adotado(s) (veja o console)") or "Analise de nomes pronta (console / clipboard)")
 end
-local learnCatI = 1
-local function learnCatLabel() local c = nameCats(); return c[((learnCatI - 1) % #c) + 1] end
-local function learnNear()
-local cat = learnCatLabel()
+Z.learnCatI = 1
+function Z.learnCatLabel() local c = Z.nameCats(); return c[((Z.learnCatI - 1) % #c) + 1] end
+function Z.learnNear()
+local cat = Z.learnCatLabel()
 local r = root(); if not r then return end
 local name, tool = nil, LP.Character and LP.Character:FindFirstChildOfClass("Tool")
 if tool then name = tool.Name
@@ -3022,8 +3163,8 @@ if not name then note("nada na mao nem a 25 studs"); return end
 CFG.Learned[#CFG.Learned + 1] = { cat.term, name }; bumpNames()
 note(cat.label .. " <- " .. name)
 end
-local function forgetNames() CFG.Learned = {}; bumpNames(); note("nomes aprendidos apagados") end
-local function learnBag(secs)
+function Z.forgetNames() CFG.Learned = {}; bumpNames(); note("nomes aprendidos apagados") end
+function Z.learnBag(secs)
 if not ensureHook() then return end
 learnData = {}; learnLast = nil; learning = true
 note("Gravando craft da bolsa: fabrique a bolsa UMA vez (" .. secs .. "s)")
@@ -3043,9 +3184,9 @@ end,
 step = function()
 if macro.r and macro.r.Parent then pcall(function() macro.r:FireServer(table.unpack(macro.args, 1, macro.args.n)) end) end
 end }
-local AGE_P = { "age", "idade", "player age", "character age", "char age", "anos" }
-local GENE_P = { "gene", "family", "clan", "bloodline", "kekkei genkai" }
-local function agePrimaryName(k)
+Z.AGE_P = { "age", "idade", "player age", "character age", "char age", "anos" }
+Z.GENE_P = { "gene", "family", "clan", "bloodline", "kekkei genkai" }
+function Z.agePrimaryName(k)
 local n = string.lower(k)
 if n == "age" or n == "idade" then return true end
 if #n > 14 or not string.find(n, "age$") then return false end
@@ -3054,12 +3195,12 @@ if string.find(n, bad, 1, true) then return false end
 end
 return true
 end
-local function autodetect()
+function Z.autodetect()
 local cands: { any } = {}
 local JOB_P = { "job", "trabalho", "profession", "profissao", "occupation", "ocupacao" }
 local function consider(name, val, label, getter, attr)
-local sa = math.max(smartScore(name, AGE_P), agePrimaryName(name) and 0.9 or 0)
-local sg = smartScore(name, GENE_P)
+local sa = math.max(smartScore(name, Z.AGE_P), Z.agePrimaryName(name) and 0.9 or 0)
+local sg = smartScore(name, Z.GENE_P)
 local sj = smartScore(name, JOB_P)
 if sj >= 0.9 and type(val) == "string" then cands[#cands + 1] = { "job", sj - #name * 0.001, label, getter, name, attr } end
 local sc = smartScore(name, { "chakra" })
@@ -3105,24 +3246,24 @@ for _, m in ipairs(msgs) do print("[NC detect] " .. m) end
 note(#msgs .. " achado(s): " .. msgs[1])
 refreshUI()
 end
-local HttpService = game:GetService("HttpService")
-local CFG_FILE = "NinjaCiv_cfg.json"
-local PERSIST = { "Range", "PvpRange", "FlySpeed", "WalkSpeed", "JumpPower", "MinTomoe", "SmoothTP", "TPSpeed",
-"TargetMode", "WantedGenes", "SpawnVillage", "GeneRare", "GeneStopRare", "GeneOpenKey", "GeneSettle", "GeneMax", "ModeEvery", "EyeCycle", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "TestStatus", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode", "EyeNear", "EyePick", "EspMinTomoe", "AimName", "EyeEspDist", "EyeEspHL", "EyeEspAlert", "EyeKinds", "SafeFlySpeed", "GeneMethod" }
-local function saveCfg()
+Z.HttpService = game:GetService("HttpService")
+Z.CFG_FILE = "NinjaCiv_cfg.json"
+Z.PERSIST = { "Range", "PvpRange", "FlySpeed", "WalkSpeed", "JumpPower", "MinTomoe", "SmoothTP", "TPSpeed",
+"TargetMode", "WantedGenes", "SpawnVillage", "GeneRare", "GeneStopRare", "GeneOpenKey", "GeneSettle", "GeneMax", "ModeEvery", "EyeCycle", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "TestStatus", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode", "EyeNear", "EyePick", "EspMinTomoe", "AimName", "BossAlert", "BossHeur", "BossMinHP", "AimPart", "AimSmooth", "AimFov", "AimVisible", "AimProj", "AimSticky", "EyeEspDist", "EyeEspHL", "EyeEspAlert", "EyeKinds", "SafeFlySpeed", "GeneMethod" }
+function Z.saveCfg()
 if not writefile then note("executor sem writefile"); return end
 local t = {}
-for _, k in ipairs(PERSIST) do t[k] = CFG[k] end
+for _, k in ipairs(Z.PERSIST) do t[k] = CFG[k] end
 t.Ignore = {}
 for n in pairs(CFG.Ignore) do t.Ignore[#t.Ignore + 1] = n end
-local ok, e = pcall(function() writefile(CFG_FILE, HttpService:JSONEncode(t)) end)
+local ok, e = pcall(function() writefile(Z.CFG_FILE, Z.HttpService:JSONEncode(t)) end)
 note(ok and "Config salva" or ("Erro ao salvar: " .. tostring(e)))
 end
-local function loadCfg(quiet)
-if not (isfile and readfile and isfile(CFG_FILE)) then if not quiet then note("sem arquivo de config") end return end
-local ok, t = pcall(function() return HttpService:JSONDecode(readfile(CFG_FILE)) end)
+function Z.loadCfg(quiet)
+if not (isfile and readfile and isfile(Z.CFG_FILE)) then if not quiet then note("sem arquivo de config") end return end
+local ok, t = pcall(function() return Z.HttpService:JSONDecode(readfile(Z.CFG_FILE)) end)
 if not ok or type(t) ~= "table" then note("config invalida"); return end
-for _, k in ipairs(PERSIST) do if t[k] ~= nil then CFG[k] = t[k] end end
+for _, k in ipairs(Z.PERSIST) do if t[k] ~= nil then CFG[k] = t[k] end end
 bumpNames()
 CFG.Ignore = {}
 for _, n in ipairs(t.Ignore or {}) do CFG.Ignore[n] = true end
@@ -3463,7 +3604,7 @@ local r = root(); if not r then return end
 vpins[#vpins + 1] = { name = "(fixada " .. (#vpins + 1) .. ")", cf = r.CFrame }
 end
 end
-loadCfg(true)
+Z.loadCfg(true)
 if CFG.TargetMode ~= "lowhp" then CFG.TargetMode = "smart" end
 CFG.AttackDepth = math.max(CFG.AttackDepth or 0, 45)
 CFG.HuntEyes = false; CFG.GuideManual = false
@@ -3475,14 +3616,14 @@ text = Color3.fromRGB(226, 255, 236), muted = Color3.fromRGB(105, 150, 118), bad
 }
 local ui, refreshV = {}, nil
 local setOpen
-local THEMES = {
+Z.THEMES = {
 Doom = { Color3.fromRGB(0, 230, 100), Color3.fromRGB(0, 140, 62) },
 Neon = { Color3.fromRGB(57, 255, 20), Color3.fromRGB(0, 190, 120) },
 Toxico = { Color3.fromRGB(170, 255, 0), Color3.fromRGB(20, 160, 90) },
 Esmeralda = { Color3.fromRGB(16, 210, 150), Color3.fromRGB(0, 120, 110) },
 Sangue = { Color3.fromRGB(235, 60, 70), Color3.fromRGB(120, 20, 30) },
 }
-local THEME_ORDER = { "Doom", "Neon", "Toxico", "Esmeralda", "Sangue" }
+Z.THEME_ORDER = { "Doom", "Neon", "Toxico", "Esmeralda", "Sangue" }
 local accents, accentFns = {}, {}
 local function A(inst, prop, which)
 accents[#accents + 1] = { inst = inst, prop = prop, which = which or "accent" }
@@ -3514,13 +3655,13 @@ o.Parent = parent
 return o
 end
 local function round(o, r) mk("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) end
-local function layout(parent, pad) mk("UIListLayout", { Padding = UDim.new(0, pad or 4), SortOrder = Enum.SortOrder.LayoutOrder }, parent) end
+function Z.layout(parent, pad) mk("UIListLayout", { Padding = UDim.new(0, pad or 4), SortOrder = Enum.SortOrder.LayoutOrder }, parent) end
 local gui = doomGui("DOOMV2")
-local main = mk("Frame", { Size = UDim2.fromOffset(330, 410), Position = UDim2.fromOffset(60, 80),
+local main = mk("Frame", { Size = UDim2.fromOffset(380, 450), Position = UDim2.fromOffset(60, 80),
 BackgroundColor3 = T.bg, BorderSizePixel = 0, Active = true }, gui)
 round(main, 12)
 A(mk("UIStroke", { Color = T.accent, Thickness = 1.5, Transparency = 0.35 }, main), "Color")
-local uiscale = mk("UIScale", { Scale = math.clamp(CFG.UIScale, 0.6, 1.4) }, main)
+Z.uiscale = mk("UIScale", { Scale = math.clamp(CFG.UIScale, 0.6, 1.4) }, main)
 local function hover(btn, base)
 btn.MouseEnter:Connect(function() TweenService:Create(btn, TweenInfo.new(0.1), { BackgroundColor3 = T.hover }):Play() end)
 btn.MouseLeave:Connect(function() TweenService:Create(btn, TweenInfo.new(0.1), { BackgroundColor3 = base }):Play() end)
@@ -3545,10 +3686,11 @@ end
 local dot = mk("Frame", { Size = UDim2.fromOffset(8, 8), Position = UDim2.new(1, -140, 0.5, -4),
 BackgroundColor3 = T.on, BorderSizePixel = 0 }, title)
 round(dot, 4)
-local counter = mk("TextLabel", { Size = UDim2.fromOffset(60, 36), Position = UDim2.new(1, -130, 0, 0), BackgroundTransparency = 1,
+Z.counter = mk("TextLabel", { Size = UDim2.fromOffset(60, 36), Position = UDim2.new(1, -130, 0, 0), BackgroundTransparency = 1,
 Text = "0 on", TextColor3 = T.muted, Font = Enum.Font.GothamMedium, TextSize = 12 }, title)
 local function isPress(i) return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch end
-local function isMove(i) return i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch end
+do
+function Z.isMove(i) return i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch end
 local mini = mk("TextButton", { Size = UDim2.fromOffset(40, 40), Position = UDim2.new(0, 8, 0.5, -20),
 BackgroundColor3 = T.bg, Text = "D2", TextColor3 = T.accent, Font = Enum.Font.GothamBlack, TextSize = 16,
 BorderSizePixel = 0, Visible = false }, gui)
@@ -3559,12 +3701,25 @@ mini.MouseButton1Click:Connect(function() setOpen(true) end)
 local drag
 title.InputBegan:Connect(function(i) if isPress(i) then drag = { start = i.Position, pos = main.Position } end end)
 conns[#conns + 1] = UIS.InputChanged:Connect(function(i)
-if drag and isMove(i) then
+if drag and Z.isMove(i) then
 local d = i.Position - drag.start
 main.Position = UDim2.new(drag.pos.X.Scale, drag.pos.X.Offset + d.X, drag.pos.Y.Scale, drag.pos.Y.Offset + d.Y)
 end
 end)
 conns[#conns + 1] = UIS.InputEnded:Connect(function(i) if isPress(i) then drag = nil end end)
+local grip = mk("TextButton", { Size = UDim2.fromOffset(22, 22), Position = UDim2.new(1, -24, 1, -24), BackgroundTransparency = 1,
+Text = "//", TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 14, ZIndex = 20 }, main)
+local rs
+grip.InputBegan:Connect(function(i) if isPress(i) then rs = { start = i.Position, w = main.AbsoluteSize.X, h = main.AbsoluteSize.Y } end end)
+conns[#conns + 1] = UIS.InputChanged:Connect(function(i)
+if rs and Z.isMove(i) then
+local sc = Z.uiscale and Z.uiscale.Scale or 1
+local d = i.Position - rs.start
+main.Size = UDim2.fromOffset(math.clamp(rs.w / sc + d.X / sc, 300, 640), math.clamp(rs.h / sc + d.Y / sc, 360, 760))
+end
+end)
+conns[#conns + 1] = UIS.InputEnded:Connect(function(i) if isPress(i) then rs = nil end end)
+end
 conns[#conns + 1] = UIS.InputBegan:Connect(function(i, gp)
 if gp then return end
 if i.KeyCode == Enum.KeyCode.RightShift then setOpen(not main.Visible); return end
@@ -3578,14 +3733,14 @@ BackgroundTransparency = 1, Text = "//", TextColor3 = T.muted, Font = Enum.Font.
 local rs
 grip.InputBegan:Connect(function(i) if isPress(i) then rs = { start = i.Position, size = main.Size } end end)
 conns[#conns + 1] = UIS.InputChanged:Connect(function(i)
-if rs and isMove(i) then
-local d = (i.Position - rs.start) / uiscale.Scale
+if rs and Z.isMove(i) then
+local d = (i.Position - rs.start) / Z.uiscale.Scale
 main.Size = UDim2.fromOffset(math.clamp(rs.size.X.Offset + d.X, 300, 700), math.clamp(rs.size.Y.Offset + d.Y, 320, 800))
 end
 end)
 conns[#conns + 1] = UIS.InputEnded:Connect(function(i) if isPress(i) then rs = nil end end)
 end
-local function headBtn(text, x, color, cb)
+function Z.headBtn(text, x, color, cb)
 local b = mk("TextButton", { Size = UDim2.fromOffset(26, 22), Position = UDim2.new(1, x, 0.5, -11),
 BackgroundColor3 = color, Text = text, TextColor3 = T.text, Font = Enum.Font.GothamBold, TextSize = 13,
 AutoButtonColor = true, BorderSizePixel = 0 }, title)
@@ -3633,6 +3788,11 @@ Core.fps = fN / fAcc
 fpsLbl.Text = math.floor(fN / fAcc + 0.5) .. " fps"
 fAcc, fN = 0, 0
 dot.BackgroundColor3 = stealthPaused and T.bad or T.on
+local slow = Core.fps < 25
+for _, id in ipairs({ "esp", "esp_item", "esp_npc", "esp_eyes" }) do
+local f = byId[id]
+if f then f.base = f.base or f.every; f.every = slow and f.base * 2.5 or f.base end
+end
 end
 end)
 end
@@ -3676,29 +3836,30 @@ bannerTxt.Text = text; yesCb, noCb = onYes, onNo
 banner.Visible = true; setOpen(true)
 end
 end
-local TABS = { "Combate", "Farm", "Genes", "Mover", "Seguro", "Visual", "Teleport", "Guiado", "Legado", "Jobs", "Debug" }
+local TABS = { "Inicio", "Combate", "Guiado", "Bosses", "Farm", "Genes", "Mover", "Seguro", "Visual", "Teleport", "Legado", "Jobs", "Debug" }
 local tabOf = { god = "Combate", kill = "Combate", autojutsu = "Combate", stealth = "Combate", legacy = "Legado", retreat = "Combate", vacuum = "Farm", esp_item = "Visual", esp_eyes = "Visual", antifall = "Mover", macro = "Farm", pvp = "Combate", boss = "Combate",
 farm_wood = "Farm", farm_stone = "Farm", farm_bone = "Farm", farm_rope = "Farm", farm_cloth = "Farm",
-eyes = "Farm", eyelevel = "Farm", genes = "Genes", eyewatch = "Farm", guide = "Guiado",
+bosswatch = "Bosses", eyes = "Farm", eyelevel = "Farm", genes = "Genes", eyewatch = "Farm", guide = "Guiado",
 fly = "Mover", noclip = "Mover", speed = "Mover", infjump = "Mover",
 esp = "Visual", esp_npc = "Visual", fullbright = "Visual", antiafk = "Debug" }
-local tabBar = mk("Frame", { Size = UDim2.new(1, -16, 0, 58), Position = UDim2.fromOffset(8, 44), BackgroundTransparency = 1 }, main)
-mk("UIGridLayout", { CellSize = UDim2.new(1 / 6, -4, 0, 27), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, tabBar)
+Z.tabBar = mk("Frame", { Size = UDim2.new(1, -16, 0, 58), Position = UDim2.fromOffset(8, 44), BackgroundTransparency = 1 }, main)
+mk("UIGridLayout", { CellSize = UDim2.new(1 / 7, -4, 0, 27), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, Z.tabBar)
 local pages, tabBtns = {}, {}
 for _, name in ipairs(TABS) do
-local b = mk("TextButton", { Size = UDim2.new(1 / 6, -4, 0, 27), BackgroundColor3 = T.panel, Text = name,
-TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0, AutoButtonColor = false }, tabBar)
+local b = mk("TextButton", { Size = UDim2.new(1 / 7, -4, 0, 27), BackgroundColor3 = T.panel, Text = name, TextScaled = true,
+TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0, AutoButtonColor = false }, Z.tabBar)
 round(b, 7)
+mk("UITextSizeConstraint", { MaxTextSize = 12, MinTextSize = 7 }, b)
 tabBtns[name] = b
 local pg = mk("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -168), Position = UDim2.fromOffset(8, 136),
 BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(),
 AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false }, main)
-layout(pg, 5)
+Z.layout(pg, 5)
 A(pg, "ScrollBarImageColor3")
 pages[name] = pg
 end
-local rowsReg, searchQ, curTab = {}, "", "Combate"
-local function applySearch()
+local rowsReg, searchQ, curTab = {}, "", "Inicio"
+function Z.applySearch()
 for _, e in ipairs(rowsReg) do
 e.row.Visible = (searchQ == "") or (string.find(e.text, searchQ, 1, true) ~= nil)
 end
@@ -3708,8 +3869,8 @@ TextColor3 = T.text, PlaceholderText = "buscar funcao...", PlaceholderColor3 = T
 TextSize = 12, ClearTextOnFocus = false, Text = "", BorderSizePixel = 0, TextXAlignment = Enum.TextXAlignment.Left }, main)
 round(searchBox, 6)
 mk("UIPadding", { PaddingLeft = UDim.new(0, 8) }, searchBox)
-searchBox:GetPropertyChangedSignal("Text"):Connect(function() searchQ = string.lower(searchBox.Text); applySearch() end)
-local function setTab(name)
+searchBox:GetPropertyChangedSignal("Text"):Connect(function() searchQ = string.lower(searchBox.Text); Z.applySearch() end)
+function Z.setTab(name)
 curTab = name
 for n, pg in pairs(pages) do pg.Visible = (n == name) end
 if name == "Teleport" and refreshV then pcall(Spawn.watch); pcall(refreshV, true) end
@@ -3718,7 +3879,7 @@ b.BackgroundColor3 = (n == name) and T.accent or T.panel
 b.TextColor3 = (n == name) and T.bg or T.muted
 end
 end
-for name, b in pairs(tabBtns) do b.MouseButton1Click:Connect(function() setTab(name) end) end
+for name, b in pairs(tabBtns) do b.MouseButton1Click:Connect(function() Z.setTab(name) end) end
 local function addHeader(page, text)
 local h = mk("Frame", { Size = UDim2.new(1, -6, 0, 22), BackgroundTransparency = 1 }, page)
 local bar = A(mk("Frame", { Size = UDim2.fromOffset(3, 12), Position = UDim2.fromOffset(2, 5), BackgroundColor3 = T.accent,
@@ -3728,7 +3889,8 @@ mk("TextLabel", { Size = UDim2.new(1, -12, 1, 0), Position = UDim2.fromOffset(12
 Text = string.upper(text), TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 11,
 TextXAlignment = Enum.TextXAlignment.Left }, h)
 end
-local strokeOf = {}
+Z.strokeOf = {}
+Z.barOf = {}
 local function switchRow(page, text, onClick, desc)
 local h = desc and 42 or 34
 local row = mk("TextButton", { Size = UDim2.new(1, -6, 0, h), BackgroundColor3 = T.item, AutoButtonColor = false,
@@ -3752,7 +3914,11 @@ round(sw, 10)
 local knob = mk("Frame", { Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(2, 2),
 BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, sw)
 round(knob, 8)
-strokeOf[sw] = st
+Z.strokeOf[sw] = st
+local strip = mk("Frame", { Size = UDim2.fromOffset(3, h - 14), Position = UDim2.fromOffset(0, 7), BackgroundColor3 = T.on,
+BackgroundTransparency = 1, BorderSizePixel = 0 }, row)
+round(strip, 2)
+Z.barOf[sw] = strip
 row.MouseButton1Click:Connect(onClick)
 hover(row, T.item)
 rowsReg[#rowsReg + 1] = { row = row, text = string.lower(text .. " " .. (desc or "")) }
@@ -3762,9 +3928,10 @@ local function paintSwitch(sw, knob, on)
 local ti = TweenInfo.new(0.15)
 TweenService:Create(sw, ti, { BackgroundColor3 = on and T.on or T.off }):Play()
 TweenService:Create(knob, ti, { Position = on and UDim2.fromOffset(22, 2) or UDim2.fromOffset(2, 2) }):Play()
-if strokeOf[sw] then TweenService:Create(strokeOf[sw], ti, { Transparency = on and 0.45 or 1 }):Play() end
+if Z.strokeOf[sw] then TweenService:Create(Z.strokeOf[sw], ti, { Transparency = on and 0.45 or 1 }):Play() end
+if Z.barOf[sw] then TweenService:Create(Z.barOf[sw], ti, { BackgroundTransparency = on and 0 or 1 }):Play() end
 end
-local function addToggle(page, f)
+function Z.addToggle(page, f)
 local hk = CFG.Hotkeys[f.id]
 local sw, knob, warnL = switchRow(page, f.label .. (hk and (" [" .. hk .. "]") or ""),
 function() setFeature(f, not f.on) end, DESC[f.id])
@@ -3780,13 +3947,14 @@ for f, u in pairs(ui) do
 paintSwitch(u.sw, u.knob, f.on)
 u.warn.Visible = (not f.on) and f.gate ~= nil and f.gate() ~= nil
 end
+for _, u in ipairs(Core.ui2 or {}) do paintSwitch(u.sw, u.knob, u.get()) end
 local n = 0
 for _, f in ipairs(features) do if f.on then n += 1 end end
 local per = {}
 for _, f in ipairs(features) do if f.on and tabOf[f.id] then per[tabOf[f.id]] = (per[tabOf[f.id]] or 0) + 1 end end
 for name, b in pairs(tabBtns) do b.Text = name .. (per[name] and (" " .. per[name]) or "") end
-counter.Text = n .. " on"
-counter.TextColor3 = n > 0 and T.on or T.muted
+Z.counter.Text = n .. " on"
+Z.counter.TextColor3 = n > 0 and T.on or T.muted
 end
 local function csv(text)
 local out = {}
@@ -3820,6 +3988,7 @@ hover(b, T.item)
 if page:IsA("ScrollingFrame") then rowsReg[#rowsReg + 1] = { row = b, text = string.lower(text) } end
 return b
 end
+do
 local function addSlider(page, label, min, max, get, set)
 local row = mk("Frame", { Size = UDim2.new(1, -6, 0, 46), BackgroundColor3 = T.item, BorderSizePixel = 0, Active = true }, page)
 round(row, 8)
@@ -3850,14 +4019,14 @@ local a = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSiz
 set(math.floor(min + (max - min) * a + 0.5)); show()
 end
 row.InputBegan:Connect(function(i) if isPress(i) then dragging = true; upd(i.Position.X) end end)
-conns[#conns + 1] = UIS.InputChanged:Connect(function(i) if dragging and isMove(i) then upd(i.Position.X) end end)
+conns[#conns + 1] = UIS.InputChanged:Connect(function(i) if dragging and Z.isMove(i) then upd(i.Position.X) end end)
 conns[#conns + 1] = UIS.InputEnded:Connect(function(i) if isPress(i) then dragging = false end end)
 rowsReg[#rowsReg + 1] = { row = row, text = string.lower(label) }
 show()
 end
 local function addList(page)
 local c = mk("Frame", { Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, page)
-layout(c, 3)
+Z.layout(c, 3)
 return c
 end
 local function fillList(c, entries)
@@ -3880,19 +4049,21 @@ end
 end
 local function togglesFor(tab)
 for _, f in ipairs(features) do
-if tabOf[f.id] == tab then addToggle(pages[tab], f) end
+if tabOf[f.id] == tab then Z.addToggle(pages[tab], f) end
 end
 end
 addHeader(pages.Combate, "Combate"); togglesFor("Combate")
+addHeader(pages.Combate, "Escolha do alvo e golpes")
 addButton(pages.Combate, "Alvo: inteligente (clique p/ alternar)", function(b)
 CFG.TargetMode = (CFG.TargetMode == "smart") and "near" or ((CFG.TargetMode == "near") and "lowhp" or "smart")
 b.Text = "Alvo: " .. (CFG.TargetMode == "smart" and "inteligente" or (CFG.TargetMode == "near" and "mais perto" or "menos vida")) .. " (clique p/ alternar)"
 end)
-addButton(pages.Combate, "Aprender ataque (8s: ataque na mao)", function() learnAttack(8) end)
+addButton(pages.Combate, "Aprender ataque (8s: ataque na mao)", function() Z.learnAttack(8) end)
 addSwitch(pages.Combate, "Apertar E (modo dos olhos/susanoo) ao lutar", function() return CFG.UseMode end, function(v) CFG.UseMode = v end)
 addSlider(pages.Combate, "Reapertar E a cada N s se nao achar o rotulo (0 = 1x)", 0, 120, function() return CFG.ModeEvery end, function(v) CFG.ModeEvery = v end)
 addInput(pages.Combate, "Teclas dos jutsus (ex.: 1, 2, 3, 4)", function() return listText(CFG.JutsuKeys) end,
 function(t) CFG.JutsuKeys = csv(t); refreshUI() end)
+addHeader(pages.Farm, "Caca a olhos de jogadores")
 addSwitch(pages.Farm, "Caca automatica: player com Rinnegan/Mangekyo", function() return CFG.HuntEyes end, function(v) CFG.HuntEyes = v end)
 addSwitch(pages.Farm, "Caca: spammar jutsus 1-4 (recarrega chakra)", function() return CFG.JutsuSpam end, function(v) CFG.JutsuSpam = v end)
 addInput(pages.Farm, "Tecla que recarrega chakra (vazio = so esperar)", function() return CFG.ChargeKey or "" end,
@@ -3983,10 +4154,10 @@ Genes.kill(); note("morte pedida (metodo " .. tostring(Genes.method or 1) .. ")"
 end)
 end
 addHeader(pages.Farm, "Recursos / itens / olhos"); togglesFor("Farm")
-addButton(pages.Farm, "Gravar acao (faca 1x em 6s)", function() learnMacro(6); refreshUI() end)
+addButton(pages.Farm, "Gravar acao (faca 1x em 6s)", function() Z.learnMacro(6); refreshUI() end)
 addSlider(pages.Farm, "Intervalo da acao (x0.1s)", 2, 100, function() return CFG.MacroInterval * 10 end,
 function(v) CFG.MacroInterval = v / 10; byId.macro.every = v / 10 end)
-addButton(pages.Farm, "Gravar craft da bolsa de olhos (1x em 6s)", function() learnBag(6) end)
+addButton(pages.Farm, "Gravar craft da bolsa de olhos (1x em 6s)", function() Z.learnBag(6) end)
 addSlider(pages.Farm, "Olhos: raio 'perto' (studs)", 30, 500, function() return CFG.EyeNear end, function(v) CFG.EyeNear = v end)
 addButton(pages.Farm, "Pegar olho: " .. ({ key = "segura a tecla (E)", fire = "dispara o botao", wait = "fica parado e espera" })[CFG.EyePick or "key"] .. " (clique p/ alternar)", function(b)
 local nx = { key = "fire", fire = "wait", wait = "key" }
@@ -4135,7 +4306,6 @@ addButton(pages.Teleport, "Limpar vilas fixadas", function() pinVillage(true); l
 vlist = addList(pages.Teleport)
 end
 addHeader(pages.Teleport, "Players")
-local plist
 addButton(pages.Teleport, "Atualizar players", function()
 local entries = {}
 for _, p in ipairs(Players:GetPlayers()) do
@@ -4149,16 +4319,15 @@ if cam and h then cam.CameraSubject = h; note("vendo " .. p.Name) else note("pla
 end }
 end
 end
-fillList(plist, entries)
+fillList(Z.plist, entries)
 note(#entries .. " players")
 end)
-plist = addList(pages.Teleport)
+Z.plist = addList(pages.Teleport)
 addButton(pages.Teleport, "Parar de ver (camera normal)", function()
 local cam, h = Workspace.CurrentCamera, hum()
 if cam and h then cam.CameraSubject = h end
 end)
 addHeader(pages.Teleport, "Olhos no mapa")
-local elist
 addButton(pages.Teleport, "Escanear olhos caidos", function()
 local r, cands, entries = root(), eyeCandidates(), {}
 local sorted = {}
@@ -4170,10 +4339,10 @@ entries[#entries + 1] = { text = (c.ok and "" or "(x) ") .. c.name .. " " .. dis
 tpTo(c.part.CFrame + Vector3.new(0, 4, 0))
 end, text2 = "Pegar", cb2 = function() pickup(c.inst) end }
 end
-fillList(elist, entries)
+fillList(Z.elist, entries)
 note(#entries == 0 and "0 olhos no mapa (ajuste CFG.EyePatterns)" or (#entries .. " olhos; (x) = recusado pelo filtro"))
 end)
-elist = addList(pages.Teleport)
+Z.elist = addList(pages.Teleport)
 addHeader(pages.Teleport, "Ponto seguro")
 addButton(pages.Teleport, "Definir ponto seguro aqui", function()
 local r = root()
@@ -4188,7 +4357,7 @@ function(t) CFG.Goals = csv(t); refreshUI() end)
 addSlider(pages.Legado, "Idade alvo (anos)", 20, 200, function() return CFG.TargetAge end, function(v) CFG.TargetAge = v end)
 addSlider(pages.Legado, "Profundidade (studs)", 20, 200, function() return CFG.HideDepth end, function(v) CFG.HideDepth = v end)
 addHeader(pages.Legado, "Salvar personagem (so com a sua autorizacao)")
-addButton(pages.Legado, "Gravar acao de salvar (faca 1x em 6s)", function() learnSave(6) end)
+addButton(pages.Legado, "Gravar acao de salvar (faca 1x em 6s)", function() Z.learnSave(6) end)
 addSwitch(pages.Legado, "Autorizar salvar sozinho (so esta sessao)", function() return CFG.AutoSaveAuthorized end,
 function(v) CFG.AutoSaveAuthorized = v; note(v and "Salvar automatico AUTORIZADO nesta sessao" or "Salvar automatico desligado") end)
 addButton(pages.Legado, "Salvar personagem agora (manual)", function() doSave() end)
@@ -4201,7 +4370,7 @@ if jlist then fillList(jlist, entries) end
 end
 addHeader(pages.Jobs, "Trabalhos do jogo")
 addButton(pages.Jobs, "Trabalho atual: ? (clique p/ atualizar)", function(b)
-pcall(autodetect)
+pcall(Z.autodetect)
 b.Text = "Trabalho atual: " .. tostring(Job.current() or "?") .. " (clique p/ atualizar)"
 refreshJobs()
 end)
@@ -4235,7 +4404,7 @@ local L = {
 "idade: " .. ((CFG.AgeAttribute or CFG.AgeResolver) and "leitor" or "texto sobre a cabeca (fallback)"),
 "familia/gene: " .. yn(CFG.GeneReader), "chakra: " .. yn(CFG.ChakraReader) .. "  tecla recarga: " .. tostring(CFG.ChargeKey),
 "trabalho atual: " .. tostring(Job.current() or "?") .. "  trocas gravadas: " .. #Job.known(),
-"bolsa de olhos: " .. (hasBag() and "tenho" or "nao tenho") .. "  craft: " .. ((CFG.EyeBagCraft or bag.r) and "gravado" or "tentara bancada"),
+"bolsa de olhos: " .. (Z.hasBag() and "tenho" or "nao tenho") .. "  craft: " .. ((CFG.EyeBagCraft or bag.r) and "gravado" or "tentara bancada"),
 "salvar personagem: " .. ((CFG.SaveCharacter or saveAct.r) and "gravado" or "NAO gravado"),
 "vilas: " .. #vs .. "/4", "olhos no mapa: " .. #eyeCandidates(),
 "executor: hook=" .. yn(hookmetamethod) .. " touch=" .. yn(firetouchinterest) .. " prompt=" .. yn(fireproximityprompt)
@@ -4250,10 +4419,44 @@ print("[NC diagnostico]\n" .. txt)
 if setclipboard then pcall(setclipboard, txt) end
 note("Diagnostico no console/clipboard")
 end
+addHeader(pages.Combate, "Ataque por baixo da terra")
 addSwitch(pages.Combate, "Atacar de baixo da terra (sobe so p/ golpear)", function() return CFG.UndergroundAttack end,
 function(v) CFG.UndergroundAttack = v; if not v and UG.release then UG.release() end end)
 addSlider(pages.Combate, "Profundidade embaixo do alvo (studs)", 10, 120, function() return CFG.AttackDepth end, function(v) CFG.AttackDepth = v end)
 addSlider(pages.Combate, "Tempo em cima do alvo por golpe (ms)", 50, 300, function() return CFG.SurfaceTime * 1000 end, function(v) CFG.SurfaceTime = v / 1000 end)
+addHeader(pages.Bosses, "Bosses spawnados")
+Z.addToggle(pages.Bosses, byId.bosswatch)
+do
+local sw, knob
+sw, knob = switchRow(pages.Bosses, "ESP de bosses/NPCs", function()
+setFeature(byId.esp_npc, not byId.esp_npc.on); paintSwitch(sw, knob, byId.esp_npc.on); pcall(refreshUI)
+end, "Marca bosses com nome certo, errado ou desconhecido")
+paintSwitch(sw, knob, byId.esp_npc.on)
+Core.ui2 = Core.ui2 or {}
+Core.ui2[#Core.ui2 + 1] = { sw = sw, knob = knob, get = function() return byId.esp_npc.on end }
+end
+addSwitch(pages.Bosses, "Avisar quando um boss aparecer", function() return CFG.BossAlert end, function(v) CFG.BossAlert = v end)
+addSwitch(pages.Bosses, "Achar boss de nome desconhecido (vida alta)", function() return CFG.BossHeur end, function(v) CFG.BossHeur = v; Z.Boss.cache = setmetatable({}, { __mode = "k" }) end)
+addSlider(pages.Bosses, "Vida minima p/ boss desconhecido", 200, 20000, function() return CFG.BossMinHP end, function(v) CFG.BossMinHP = v; Z.Boss.cache = setmetatable({}, { __mode = "k" }) end)
+local blist
+addButton(pages.Bosses, "Atualizar lista de bosses agora", function()
+local arr, entries, cnt = Z.Boss.scan(), {}, {}
+for _, b in ipairs(arr) do
+cnt[b.label] = (cnt[b.label] or 0) + 1
+entries[#entries + 1] = { text = b.label .. (b.name ~= b.label and (" (" .. b.name .. ")") or "") .. "  " .. b.hp .. "/" .. b.max .. "  " .. b.dist .. "m",
+cb = function() local rt = root(b.m); if rt then tpTo(rt.CFrame * CFrame.new(0, 3, 14)) else note("boss sumiu") end end,
+text2 = "Atacar", cb2 = function() if b.m.Parent then attack(b.m) end end }
+end
+fillList(blist, entries)
+local names = {}
+for _, d in ipairs(Z.BossDefs) do names[#names + 1] = d.label .. " x" .. (cnt[d.label] or 0) end
+note(#arr == 0 and ("nenhum boss agora | " .. table.concat(names, ", ")) or (#arr .. " boss(es) | " .. table.concat(names, ", ")))
+end)
+blist = addList(pages.Bosses)
+addHeader(pages.Bosses, "Como identifica")
+mk("TextLabel", { Size = UDim2.new(1, -6, 0, 64), BackgroundColor3 = T.item, BorderSizePixel = 0, TextWrapped = true,
+TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = T.muted, Font = Enum.Font.Gotham, TextSize = 12,
+Text = "  Compara o nome, o nome exibido, textos e itens do NPC com Kisame, Zabuza e Madara (aceita erros de escrita). Se nada casar, marca como Boss? quando a vida maxima passa do limite acima." }, pages.Bosses)
 addHeader(pages.Guiado, "Aimbot")
 addSwitch(pages.Guiado, "Aimbot (todos os ataques miram no alvo abaixo)", function() return CFG.AimOn end, function(v)
 CFG.AimOn = v
@@ -4264,6 +4467,15 @@ note(t and ("aimbot em: " .. t.Name) or "aimbot ligado, mas nenhum jogador encon
 elseif Guide.aimStarted then Guide.aimStarted = false; setFeature(byId.guide, false) end
 end)
 addInput(pages.Guiado, "Nome do jogador (vazio = o mais perto)", function() return CFG.AimName or "" end, function(v) CFG.AimName = v; Guide.tAt = 0 end)
+addButton(pages.Guiado, "Mirar em: " .. (CFG.AimPart == "head" and "cabeca" or "tronco") .. " (alternar)", function(b)
+CFG.AimPart = (CFG.AimPart == "head") and "root" or "head"
+b.Text = "Mirar em: " .. (CFG.AimPart == "head" and "cabeca" or "tronco") .. " (alternar)"
+end)
+addSlider(pages.Guiado, "Suavizar a camera (0 = instantaneo)", 0, 90, function() return CFG.AimSmooth * 100 end, function(v) CFG.AimSmooth = v / 100 end)
+addSlider(pages.Guiado, "Campo de visao do aimbot (graus, 0 = todos)", 0, 180, function() return CFG.AimFov end, function(v) CFG.AimFov = v end)
+addSlider(pages.Guiado, "Velocidade do projetil (0 = ignorar)", 0, 500, function() return CFG.AimProj end, function(v) CFG.AimProj = v end)
+addSwitch(pages.Guiado, "So alvos sem parede no meio", function() return CFG.AimVisible end, function(v) CFG.AimVisible = v end)
+addSwitch(pages.Guiado, "Manter o alvo (nao ficar trocando)", function() return CFG.AimSticky end, function(v) CFG.AimSticky = v end)
 addButton(pages.Guiado, "Mostrar alvo do aimbot", function()
 local t = Guide.find()
 note(t and ("alvo: " .. t.Name) or "nenhum jogador encontrado (confira o nome / alcance)")
@@ -4384,45 +4596,46 @@ local l = byId.eyewatch.scan()
 for _, t in ipairs(l) do print(string.format("[NC olho] %s rank %d via '%s' a %.0f studs", t.p.Name, t.rank, tostring(t.name), t.dist)) end
 note(#l .. " player(s) com Rinnegan/Mangekyo (console tem detalhes)")
 end)
-addButton(pages.Debug, "Analisar nomes do mapa (melhor combinacao)", function() analyzeNames(false) end)
-addButton(pages.Debug, "Adotar nomes parecidos achados", function() analyzeNames(true) end)
-addButton(pages.Debug, "Categoria p/ aprender: " .. learnCatLabel().label, function(b)
-learnCatI += 1; b.Text = "Categoria p/ aprender: " .. learnCatLabel().label
+addButton(pages.Debug, "Analisar nomes do mapa (melhor combinacao)", function() Z.analyzeNames(false) end)
+addButton(pages.Debug, "Adotar nomes parecidos achados", function() Z.analyzeNames(true) end)
+addButton(pages.Debug, "Categoria p/ aprender: " .. Z.learnCatLabel().label, function(b)
+Z.learnCatI += 1; b.Text = "Categoria p/ aprender: " .. Z.learnCatLabel().label
 end)
-addButton(pages.Debug, "Associar item na mao / mais perto a categoria", learnNear)
-addButton(pages.Debug, "Esquecer nomes aprendidos", forgetNames)
+addButton(pages.Debug, "Associar item na mao / mais perto a categoria", Z.learnNear)
+addButton(pages.Debug, "Esquecer nomes aprendidos", Z.forgetNames)
 addSlider(pages.Debug, "Rigor da comparacao de nomes %", 50, 95, function() return CFG.FuzzyMin * 100 end,
 function(v) CFG.FuzzyMin = v / 100 end)
 addButton(pages.Debug, "Remote log: off", function(b)
-setRemoteLog(not logOn); b.Text = "Remote log: " .. (logOn and "ON" or "off")
+Z.setRemoteLog(not logOn); b.Text = "Remote log: " .. (logOn and "ON" or "off")
 end)
-addButton(pages.Debug, "Auto-detectar idade / familia", autodetect)
-pcall(autodetect)
+addButton(pages.Debug, "Auto-detectar idade / familia", Z.autodetect)
+pcall(Z.autodetect)
 addHeader(pages.Debug, "Utilidades"); togglesFor("Debug")
-local function setTheme(name)
-local th = THEMES[name] or THEMES.Doom
+function Z.setTheme(name)
+local th = Z.THEMES[name] or Z.THEMES.Doom
 T.accent, T.accent2 = th[1], th[2]
-CFG.Theme = THEMES[name] and name or "Doom"
+CFG.Theme = Z.THEMES[name] and name or "Doom"
 for _, a in ipairs(accents) do pcall(function() a.inst[a.prop] = T[a.which] end) end
 for _, fn in ipairs(accentFns) do pcall(fn) end
-setTab(curTab); refreshUI()
+Z.setTab(curTab); refreshUI()
 end
 addButton(pages.Debug, "Tema: " .. tostring(CFG.Theme) .. " (clique p/ trocar)", function(b)
 local idx = 1
-for i, n in ipairs(THEME_ORDER) do if n == CFG.Theme then idx = i end end
-local nxt = THEME_ORDER[idx % #THEME_ORDER + 1]
-setTheme(nxt); b.Text = "Tema: " .. nxt .. " (clique p/ trocar)"
+for i, n in ipairs(Z.THEME_ORDER) do if n == CFG.Theme then idx = i end end
+local nxt = Z.THEME_ORDER[idx % #Z.THEME_ORDER + 1]
+Z.setTheme(nxt); b.Text = "Tema: " .. nxt .. " (clique p/ trocar)"
 end)
 addSlider(pages.Debug, "Escala da interface %", 60, 140, function() return CFG.UIScale * 100 end,
-function(v) CFG.UIScale = v / 100; uiscale.Scale = v / 100 end)
-addButton(pages.Debug, "Salvar config", saveCfg)
-addButton(pages.Debug, "Carregar config", function() loadCfg(false) end)
-local function unload()
-pcall(saveCfg)
+function(v) CFG.UIScale = v / 100; Z.uiscale.Scale = v / 100 end)
+end
+addButton(pages.Debug, "Salvar config", Z.saveCfg)
+addButton(pages.Debug, "Carregar config", function() Z.loadCfg(false) end)
+function Z.unload()
+pcall(Z.saveCfg)
 for _, f in ipairs(features) do setFeature(f, false) end
 logOn = false; learning = false; Spawn.on = false; Guide.on = false; CFG.AimOn = false
 pcall(UG.release); Core.lock = {}
-espClear(); nespClear(); iespClear(); eespClear()
+Z.espClear(); nespClear(); iespClear(); eespClear()
 for _, c in ipairs(conns) do c:Disconnect() end
 local cam, h = Workspace.CurrentCamera, hum()
 if cam and h then cam.CameraSubject = h end
@@ -4435,20 +4648,100 @@ CFG.AimOn = false; Guide.aimStarted = false; CFG.HuntEyes = false; CFG.GuideManu
 Guide.on = false; logOn = false; learning = false; Spawn.on = false
 pcall(UG.release); Core.lock = {}; Core.event("PARAR TUDO")
 stealthPaused = false; huntBusy = false; retreatBusy = false
-pcall(espClear); pcall(nespClear); pcall(iespClear); pcall(eespClear)
+pcall(Z.espClear); pcall(nespClear); pcall(iespClear); pcall(eespClear)
 local cam, h = Workspace.CurrentCamera, hum()
 if cam and h then cam.CameraSubject = h end
 pcall(refreshUI)
 note("PARADO: todas as funcoes desligadas")
 end
 addButton(pages.Debug, "PARAR TUDO (desliga todas as funcoes)", panic)
-addButton(pages.Debug, "Descarregar tudo (salva a config)", unload)
-headBtn("X", -34, T.bad, unload)
-headBtn("\226\150\160", -94, Color3.fromRGB(190, 30, 30), panic)
-headBtn("-", -64, T.off, function() setOpen(false) end)
-pcall(setTab, "Combate")
+do
+local pg = pages.Inicio
+Core.ui2 = Core.ui2 or {}
+local function quick(text, get, set, desc)
+local sw, knob
+sw, knob = switchRow(pg, text, function() set(not get()); paintSwitch(sw, knob, get()); pcall(refreshUI) end, desc)
+paintSwitch(sw, knob, get())
+Core.ui2[#Core.ui2 + 1] = { sw = sw, knob = knob, get = get }
+end
+local function feat(id, text)
+local f = byId[id]
+if f then quick(text, function() return f.on end, function() setFeature(f, not f.on) end, DESC[id]) end
+end
+local card = mk("TextLabel", { Size = UDim2.new(1, -6, 0, 52), BackgroundColor3 = T.panel, BorderSizePixel = 0, TextWrapped = true,
+TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, TextColor3 = T.text,
+Font = Enum.Font.GothamMedium, TextSize = 12, Text = "  carregando estado..." }, pg)
+round(card, 8)
+A(mk("UIStroke", { Color = T.accent, Thickness = 1, Transparency = 0.5 }, card), "Color")
+local acc = 0
+conns[#conns + 1] = RS.Heartbeat:Connect(function(dt)
+acc += dt
+if acc < 1 or not card.Visible then return end
+acc = 0
+local n, nm = 0, {}
+for _, f in ipairs(features) do if f.on then n += 1; if #nm < 3 then nm[#nm + 1] = f.label end end end
+local eyes = Core.eyeSum and Core.eyeSum.nearest
+local aim = CFG.AimOn and (Guide.t and Guide.t.Name or "sem alvo") or "desligado"
+card.Text = string.format("  FPS %.0f   |   %d funcao(oes) ligada(s)\n  Aimbot: %s   |   Olho mais perto: %s", Core.fps or 0, n, aim, eyes or "-")
+end)
+local stop = addButton(pg, "PARAR TUDO (desliga tudo na hora)", panic)
+stop.BackgroundColor3 = Color3.fromRGB(70, 18, 22); stop.TextColor3 = Color3.fromRGB(255, 190, 190)
+addHeader(pg, "Perfis (1 clique)")
+local function profile(name, ids)
+addButton(pg, name, function()
+for _, f in ipairs(features) do if f.on and f.id ~= "antiafk" then setFeature(f, false) end end
+for _, id in ipairs(ids) do if byId[id] then setFeature(byId[id], true) end end
+pcall(refreshUI); note("perfil: " .. name)
+end)
+end
+profile("Observador (so ESP, nada ataca)", { "esp", "esp_eyes", "esp_item" })
+profile("Cacador de olhos (ESP + pegar olhos)", { "esp_eyes", "eyes", "god" })
+profile("Combate (kill + sem dano + ESP)", { "kill", "god", "esp" })
+addHeader(pg, "Mais usados")
+feat("kill", "Auto kill")
+feat("god", "Nao tomar dano")
+feat("esp_eyes", "ESP olhos")
+feat("esp", "ESP jogadores")
+feat("eyes", "Auto pegar olhos caidos")
+feat("fly", "Voar")
+quick("Aimbot (mira no jogador da aba Guiado)", function() return CFG.AimOn end, function(v)
+CFG.AimOn = v
+if v then
+if not Guide.on then Guide.aimStarted = true; setFeature(byId.guide, true) end
+Guide.tAt = 0
+elseif Guide.aimStarted then Guide.aimStarted = false; setFeature(byId.guide, false) end
+end)
+addHeader(pg, "Atalhos")
+addButton(pg, "Resumo dos olhos no mapa", function()
+local e = Core.eyeSum
+if not e then note("ligue o ESP olhos primeiro"); return end
+local names = { rin = "Rinnegan", mke = "Mang. Eterno", mk = "Mangekyo", byak = "Byakugan", sh = "Sharingan", madara = "Madara" }
+local parts = {}
+for k, n in pairs(e.counts) do parts[#parts + 1] = (names[k] or k) .. " x" .. n end
+table.sort(parts)
+note(#parts == 0 and "nenhum olho no mapa agora" or (table.concat(parts, ", ") .. (e.nearest and (" | mais perto: " .. e.nearest) or "")))
+end)
+addButton(pg, "O que esta ligado agora?", function()
+local on = {}
+for _, f in ipairs(features) do if f.on then on[#on + 1] = f.label end end
+note(#on == 0 and "nada ligado" or (#on .. " ligado(s): " .. table.concat(on, ", ")))
+end)
+addButton(pg, "Ir ao ponto seguro", function()
+if CFG.SafePoint then tpTo(CFG.SafePoint) else note("defina o ponto seguro na aba Teleport") end
+end)
+addHeader(pg, "Dicas")
+mk("TextLabel", { Size = UDim2.new(1, -6, 0, 78), BackgroundColor3 = T.item, BorderSizePixel = 0, TextWrapped = true,
+TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = T.muted,
+Font = Enum.Font.Gotham, TextSize = 12,
+Text = "  Use a busca no alto para achar qualquer funcao.\n  Botao vermelho no topo = PARAR TUDO.\n  Abas: Combate, Farm, Genes, Mover, Seguro, Visual, Teleport, Guiado, Legado, Jobs, Debug." }, pg)
+end
+addButton(pages.Debug, "Descarregar tudo (salva a config)", Z.unload)
+Z.headBtn("X", -34, T.bad, Z.unload)
+Z.headBtn("\226\150\160", -94, Color3.fromRGB(190, 30, 30), panic)
+Z.headBtn("-", -64, T.off, function() setOpen(false) end)
+pcall(Z.setTab, "Inicio")
 pcall(refreshUI)
-pcall(setTheme, CFG.Theme)
+pcall(Z.setTheme, CFG.Theme)
 pcall(function()
 local cam = Workspace.CurrentCamera
 local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
