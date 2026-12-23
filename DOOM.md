@@ -71,7 +71,7 @@ samehada = { on=true, boss={"kisame","samehada"}, drop={"samehada"} },
 madara   = { on=true, boss={"madara"},            drop={"madara"}   },
 zabuza   = { on=true, boss={"zabuza"},            drop={"zabuza","kubikiri"} },
 },
-EyePatterns    = {"rinnegan","rinegan","sharingan","sharingam","mangekyo","mangekyou","manguekiou","byakugan","byakugam","kaleidoscope","caleidoscopio"},
+EyePatterns    = {"rinnegan","rinegan","rinne sharingan","rinnesharingan","sharingan","sharingam","mangekyo","mangekyou","manguekiou","byakugan","byakugam","kaleidoscope","caleidoscopio","tenseigan","tensaigan","jougan","jogan"},
 MinTomoe       = 2,
 EyesFromMadara = true,
 EyeLevelStep   = nil,
@@ -119,7 +119,7 @@ GuideRange     = 300,
 EyeEspDist     = 0,
 EyeEspHL       = true,
 EyeEspAlert    = true,
-EyeKinds       = { rin = true, byak = true, mk = true, mke = true, sh = true, madara = true },
+EyeKinds       = { rin = true, rish = true, tens = true, byak = true, mk = true, mke = true, sh = true, madara = true, jou = true },
 BossAlert      = true,
 BossHeur       = true,
 BossMinHP      = 1500,
@@ -182,7 +182,7 @@ FarmStone      = 0,
 FarmBone       = 0,
 FarmWait       = 3,
 FarmHitMax     = 25,
-DropStick      = { "stick", "bastao", "graveto", "galho", "branch", "twig" },
+DropStick      = { "stick", "bastao", "graveto", "galho", "branch", "twig", "muda", "sapling", "seedling", "mudas", "semente", "seed" },
 DropStickNo    = { "log", "tronco", "trunk" },
 DropRock       = { "small rock", "small stone", "little rock", "little stone", "pedra pequena", "pequena pedra", "rocha pequena", "pedrinha", "pebble" },
 DropRockNo     = { "large", "big", "grande", "huge", "gigante" },
@@ -600,8 +600,10 @@ local hv = Z.hover
 if not (hv and hv.bp.Parent == r and hv.bg.Parent == r) then
 if hv then pcall(function() hv.bp:Destroy() end); pcall(function() hv.bg:Destroy() end) end
 local bp = Instance.new("BodyPosition")
+bp.Name = "Joint" .. math.random(100,999)
 bp.MaxForce = Vector3.new(4e4, 4e4, 4e4); bp.P = 12000; bp.D = 800; bp.Position = goal; bp.Parent = r
 local bg = Instance.new("BodyGyro")
+bg.Name = "Weld" .. math.random(100,999)
 bg.MaxTorque = Vector3.new(4e4, 4e4, 4e4); bg.P = 8000; bg.D = 500; bg.CFrame = r.CFrame; bg.Parent = r
 hv = { bp = bp, bg = bg }; Z.hover = hv
 task.delay(120, function() if bp and bp.Parent then bp:Destroy() end end)
@@ -795,15 +797,21 @@ end
 return "?"
 end
 local KW = {
-rin = { "rinnegan", "rinegan", "rinnegam", "rinne", "rine gan", "samsara eye" },
+rin = { "rinnegan", "rinegan", "rinnegam", "rinne", "rine gan", "samsara eye", "olho samsara" },
+rish = { "rinne sharingan", "rinnesharingan", "rinne-sharingan" },
+tens = { "tenseigan", "tensaigan", "tenseigam" },
 byak = { "byakugan", "byakugam", "biakugan", "byakuga", "white eye", "olho branco" },
 mk = { "mangekyo", "mangekyou", "manguekiou", "manguekyo", "mangekyu", "magekyo", "kaleidoscope", "caleidoscopio", "kaleidoscopio" },
 et = { "eternal", "eterno", "eterna", "eternity" },
 sh = { "sharingan", "sharingam", "xaringan", "charingan", "sharigan", "sharingans" },
+jou = { "jougan", "jogan", "jogam" },
 }
-Z.TOMOEN = { one = 1, um = 1, uma = 1, two = 2, dois = 2, duas = 2, three = 3, tres = 3 }
+Z.TOMOEN = { one = 1, um = 1, uma = 1, primeiro = 1, first = 1, two = 2, dois = 2, duas = 2, segundo = 2, second = 2, three = 3, tres = 3, terceiro = 3, third = 3 }
 function Z.eyeStatus(name)
+if Core.has(name, KW.rish) then return true, "", 0 end
 if Core.has(name, KW.rin) then return true, "", 1 end
+if Core.has(name, KW.tens) then return true, "", 1 end
+if Core.has(name, KW.jou) then return true, "", 2 end
 if Core.has(name, KW.mk) then
 if string.find(Core.eyeNorm(name), "etern", 1, true) then return true, "", 2 end
 return true, "", 3
@@ -816,7 +824,7 @@ return true, "", (n >= 3) and 4 or ((n == 2) and 5 or 6)
 end
 return false, "nao reconhecido", nil
 end
-Z.EYE_STEMS = { "shar", "xar", "chari", "rinn", "rine", "mang", "magek", "bya", "biak", "kale", "calei", "tomo" }
+Z.EYE_STEMS = { "shar", "xar", "chari", "rinn", "rine", "mang", "magek", "bya", "biak", "kale", "calei", "tomo", "tens", "joug", "jog" }
 Core.LEET = { ["0"] = "o", ["1"] = "i", ["3"] = "e", ["4"] = "a", ["5"] = "s" }
 function Core.eyeNorm(name)
 local ln = normName(name)
@@ -853,15 +861,22 @@ end
 function Core.eyeKind(name)
 if type(name) ~= "string" or name == "" or #name > 120 then return nil end
 local ln = Core.eyeNorm(name)
+if Core.has(name, KW.rish) then return "rish" end
 if Core.has(name, KW.rin) then return "rin" end
+if Core.has(name, KW.tens) then return "tens" end
+if Core.has(name, KW.jou) then return "jou" end
 if Core.has(name, KW.byak) then return "byak" end
 if Core.has(name, KW.mk) then return string.find(ln, "etern", 1, true) and "mke" or "mk" end
 if Core.has(name, KW.sh) then return "sh", Core.tomoeOf(name) end
 return nil
 end
-Z.EYE_LABEL = { rin = "Rinnegan", byak = "Byakugan", mk = "Mangekyo", mke = "Mangekyo Eterno" }
+Z.EYE_LABEL = { rin = "Rinnegan", rish = "Rinne-Sharingan", tens = "Tenseigan", byak = "Byakugan", mk = "Mangekyo", mke = "Mangekyo Eterno", jou = "Jougan" }
 function Core.eyeLabel(kind, n)
-if kind == "sh" then return "Sharingan " .. (n and (n .. " tomoe") or "? tomoe") end
+if kind == "sh" then
+if n == 3 then return "Sharingan 3 tomoe (completo)"
+elseif n then return "Sharingan " .. n .. " tomoe"
+else return "Sharingan ? tomoe" end
+end
 return Z.EYE_LABEL[kind] or tostring(kind)
 end
 function Core.eyeShow(kind, n)
@@ -869,8 +884,10 @@ if not kind then return false end
 if kind == "sh" and n and n < (CFG.EspMinTomoe or 3) then return false end
 return true
 end
-Z.EYE_COLOR = { rin = Color3.fromRGB(190, 110, 255), byak = Color3.fromRGB(200, 230, 255), mk = Color3.fromRGB(255, 90, 90),
-mke = Color3.fromRGB(255, 40, 80), sh = Color3.fromRGB(80, 255, 140), madara = Color3.fromRGB(255, 200, 60) }
+Z.EYE_COLOR = { rin = Color3.fromRGB(190, 110, 255), rish = Color3.fromRGB(255, 50, 200), tens = Color3.fromRGB(100, 220, 255),
+byak = Color3.fromRGB(200, 230, 255), mk = Color3.fromRGB(255, 90, 90),
+mke = Color3.fromRGB(255, 40, 80), sh = Color3.fromRGB(80, 255, 140), madara = Color3.fromRGB(255, 200, 60),
+jou = Color3.fromRGB(140, 180, 255) }
 function Core.eyeColor(kind, n)
 if kind == "sh" and not n then return Color3.fromRGB(255, 170, 60) end
 return Z.EYE_COLOR[kind] or Color3.fromRGB(255, 255, 255)
@@ -947,7 +964,7 @@ Core.pekA = Core.pekA or setmetatable({}, { __mode = "k" })
 local cache = all and Core.pekA or Core.pek
 local e = cache[key]
 if e and os.clock() - e.t < 3 then return e.kind, e.n end
-local PRI = { rin = 1, mke = 2, mk = 3, byak = 4, sh = 5 }
+local PRI = { rish = 0, rin = 1, tens = 1, jou = 2, mke = 2, mk = 3, byak = 4, sh = 5 }
 local bk, bn
 local src, bsrc = "?", nil
 local function chk(x)
@@ -962,7 +979,12 @@ local function pair(k, v)
 local tv = type(v)
 src = "valor " .. tostring(k) .. " = " .. tostring(v)
 if tv == "boolean" then if v then chk(k) end
-elseif tv == "number" then if v > 0 then chk(k .. " " .. v .. " tomoe") end
+elseif tv == "number" then
+if v > 0 then
+chk(k)
+local kk = Core.eyeKind(k)
+if kk == "sh" and v >= 1 and v <= 3 then chk(k .. " " .. v .. " tomoe") end
+end
 elseif tv == "string" then
 if NEG[normName(v)] then return end
 chk(v); chk(k .. " " .. v)
@@ -1150,7 +1172,8 @@ local o = eesp[inst]
 if o then pcall(function() o.bb:Destroy() end); if o.hl then pcall(function() o.hl:Destroy() end) end; eesp[inst] = nil end
 end
 function eespClear() for i in pairs(eesp) do eespDrop(i) end end
-Core.RARE = { rin = "[!!!] ", mke = "[!!!] ", mk = "[!!] ", madara = "[!!] ", byak = "[!] ", sh = "[!] " }
+Core.RARE = { rish = "[!!!!] ", rin = "[!!!] ", tens = "[!!!] ", mke = "[!!!] ", mk = "[!!] ", madara = "[!!] ", jou = "[!!] ", byak = "[!] ", sh = "[!] " }
+Core.EICON = { rish = "👁‍🗨", rin = "🟣", tens = "🔵", mk = "🔴", mke = "❤‍🔥", sh = "🟢", byak = "⚪", madara = "🟡", jou = "💎" }
 Z.DIRS = { "a frente", "frente-direita", "a direita", "tras-direita", "atras", "tras-esquerda", "a esquerda", "frente-esquerda" }
 function Z.dirText(r, p)
 local cam = Workspace.CurrentCamera
@@ -1185,7 +1208,7 @@ if not c.extra and not c.chao and c.kind then c.chao = true; c.label = "NO CHAO:
 end
 local counts, nearest, nd = {}, nil, math.huge
 if r and #list > 60 then
-local function rk(c) return (c.kind == "rin" or c.kind == "mke" or c.kind == "mk" or c.kind == "madara") and 0 or 1 end
+local function rk(c) return (c.kind == "rish" or c.kind == "rin" or c.kind == "tens" or c.kind == "mke" or c.kind == "mk" or c.kind == "madara" or c.kind == "jou") and 0 or 1 end
 table.sort(list, function(a, b)
 local ra, rb = rk(a), rk(b)
 if ra ~= rb then return ra < rb end
@@ -1200,13 +1223,14 @@ if c.show and kindOn and c.inst.Parent and c.part.Parent and (CFG.EyeEspDist <= 
 seen[c.inst] = true
 counts[c.kind or "?"] = (counts[c.kind or "?"] or 0) + 1
 if dist < nd then nd, nearest = dist, c end
-local rare = c.kind == "rin" or c.kind == "mke" or c.kind == "mk" or c.kind == "madara"
+local rare = c.kind == "rish" or c.kind == "rin" or c.kind == "mke" or c.kind == "mk" or c.kind == "madara" or c.kind == "tens" or c.kind == "jou"
 local col = Core.eyeColor(c.kind, c.tomoe)
+local icon = Core.EICON[c.kind] or "👁"
 local o = eesp[c.inst]
 if not o then
 local bb = Instance.new("BillboardGui")
 bb.Name = "Weld" .. math.random(1000,9999)
-bb.Size = rare and UDim2.fromOffset(280, 54) or UDim2.fromOffset(210, 26)
+bb.Size = rare and UDim2.fromOffset(300, 58) or UDim2.fromOffset(220, 28)
 bb.AlwaysOnTop = true; bb.StudsOffset = Vector3.new(0, 2, 0)
 bb.Adornee = c.part; bb.Parent = espHost() or c.part
 local tl = Instance.new("TextLabel")
@@ -1236,9 +1260,13 @@ hl.Adornee = c.part; hl.Parent = espHost() or c.part
 o.hl = hl
 end)
 end
-if o.hl then o.hl.FillColor = col; o.hl.OutlineColor = col; o.hl.Adornee = c.part end
+if o.hl then
+o.hl.FillColor = col; o.hl.OutlineColor = col; o.hl.Adornee = c.part
+o.hl.FillTransparency = 0.4 + 0.3 * math.sin(os.clock() * 3)
+end
 elseif o.hl then pcall(function() o.hl:Destroy() end); o.hl = nil end
-o.tl.Text = (Core.RARE[c.kind] or "") .. c.label .. " " .. math.floor(dist) .. "m"
+local dtxt = math.floor(dist) .. "m"
+o.tl.Text = icon .. " " .. c.label .. "  " .. dtxt
 .. (rare and ("\n" .. Z.dirText(r, c.part.Position)) or "")
 .. ((c.needBag and hasBagNow and not hasBagNow()) and " [sem bolsa]" or "")
 .. ((eyeFailSkip and eyeFailSkip(c.inst)) and " [pulado]" or "")
@@ -1250,7 +1278,7 @@ for _, c in ipairs(list) do
 if seen[c.inst] then
 local dd = r and (c.part.Position - r.Position).Magnitude or 0
 items[#items + 1] = { text = c.label .. "  " .. math.floor(dd) .. "m " .. Z.dirText(r, c.part.Position), part = c.part, d = dd,
-pri = (c.kind == "rin" or c.kind == "mke") and 0 or ((c.kind == "mk" or c.kind == "madara") and 1 or 2), chao = c.chao, player = c.player }
+pri = (c.kind == "rish" or c.kind == "rin" or c.kind == "tens" or c.kind == "mke") and 0 or ((c.kind == "mk" or c.kind == "madara" or c.kind == "jou") and 1 or 2), chao = c.chao, player = c.player }
 local t = c.label .. " " .. math.floor(r and (c.part.Position - r.Position).Magnitude or 0) .. "m " .. Z.dirText(r, c.part.Position)
 if c.player then pl[#pl + 1] = t elseif c.chao then dr[#dr + 1] = t end
 end
@@ -1422,7 +1450,7 @@ local j = r2.join or res.join
 if j and j.Parent then Spawn.click(j, forceReal) end
 return true, it.name
 end
-local MENU_BTN = { "jogar", "play", "jogar novamente", "play again", "reviver", "respawn", "renascer", "continuar" }
+local MENU_BTN = { "jogar", "play", "jogar novamente", "play again", "reviver", "respawn", "renascer", "continuar", "nova vida", "novo jogo", "new life", "new game", "reaparecer", "nascer", "comecar", "iniciar" }
 function Spawn.menuBtn()
 for _, l in ipairs(allLabels()) do
 if l:IsA("TextButton") and shown(l) then
@@ -3072,11 +3100,50 @@ step = Genes.step }
 end
 local Lighting = game:GetService("Lighting")
 local conns = {}
-conns[#conns + 1] = LP.CharacterAdded:Connect(function()
+conns[#conns + 1] = LP.CharacterAdded:Connect(function(char)
 Mode.on = false
-task.wait(1)
+-- limpa BodyForce residuais do personagem antigo
+pcall(function() Z.hoverStop() end)
+pcall(function() if legacy and legacy.bv then legacy.bv:Destroy(); legacy.bv = nil end end)
+pcall(function() if UG and UG.isOn and UG.isOn() then UG.release() end end)
+-- garante PlatformStand false no novo personagem
+task.wait(0.8 + math.random() * 0.4)
+pcall(function()
+local h = char:FindFirstChildOfClass("Humanoid")
+if h then h.PlatformStand = false end
+end)
+-- limpa qualquer BodyVelocity/BodyGyro/BodyPosition residual no novo char
+pcall(function()
+for _, d in ipairs(char:GetDescendants()) do
+if d:IsA("BodyVelocity") or d:IsA("BodyGyro") or d:IsA("BodyPosition") then
+pcall(function() d:Destroy() end)
+end
+end
+end)
 local f = byId.fly
 if f and f.on then f.stop(); f.start() end
+end)
+-- Watchdog: limpa BodyForce orfaos a cada 8s quando nenhuma feature usa
+task.spawn(function()
+while task.wait(8 + math.random() * 2) do
+pcall(function()
+local c = LP.Character
+if not c then return end
+local flyOn = byId.fly and byId.fly.on
+local killOn = byId.kill and byId.kill.on
+local bossOn = byId.boss and byId.boss.on
+local ugOn = UG and UG.isOn and UG.isOn()
+local hideOn = byId.legacy_hide and byId.legacy_hide.on
+if flyOn or killOn or bossOn or ugOn or hideOn then return end
+local h = c:FindFirstChildOfClass("Humanoid")
+if h and h.PlatformStand then h.PlatformStand = false end
+for _, d in ipairs(c:GetDescendants()) do
+if (d:IsA("BodyVelocity") or d:IsA("BodyGyro") or d:IsA("BodyPosition")) then
+d:Destroy()
+end
+end
+end)
+end
 end)
 local function bossPats()
 local out = {}
@@ -3728,7 +3795,7 @@ task.wait(0.5)
 local c = Job.current()
 if c then reads = true; if Job.same(c, need) then return true end end
 end
-if not reads then task.wait(1); return true end
+if not reads then task.wait(0.8 + math.random() * 0.4); return true end
 note("trabalho: a leitura ainda mostra outro; tentando de novo")
 end
 note("trabalho: nao consegui trocar para " .. tostring(need))
@@ -5657,8 +5724,22 @@ CFG.AimOn = false; Guide.aimStarted = false; CFG.HuntEyes = false; CFG.GuideManu
 Guide.on = false; logOn = false; learning = false; Spawn.on = false
 pcall(UG.release); Core.lock = {}; Core.event("PARAR TUDO")
 stealthPaused = false; huntBusy = false; retreatBusy = false
+pcall(Z.hoverStop)
+pcall(function() if legacy and legacy.bv then legacy.bv:Destroy(); legacy.bv = nil end end)
 pcall(Z.espClear); pcall(nespClear); pcall(iespClear); pcall(eespClear)
+-- limpa BodyForce residuais e reseta PlatformStand
+pcall(function()
+local c = LP.Character
+if c then
+for _, d in ipairs(c:GetDescendants()) do
+if d:IsA("BodyVelocity") or d:IsA("BodyGyro") or d:IsA("BodyPosition") then
+pcall(function() d:Destroy() end)
+end
+end
+end
+end)
 local cam, h = Workspace.CurrentCamera, hum()
+if h then pcall(function() h.PlatformStand = false end) end
 if cam and h then cam.CameraSubject = h end
 pcall(refreshUI)
 note("PARADO: todas as funcoes desligadas")
