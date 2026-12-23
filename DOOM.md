@@ -1,6 +1,6 @@
 local function doomGui(name)
 local g = Instance.new("ScreenGui")
-g.Name = name; g.ResetOnSpawn = false; g.DisplayOrder = 10000
+g.Name = name; g.ResetOnSpawn = false; g.DisplayOrder = math.random(900, 9999)
 pcall(function() g.IgnoreGuiInset = true end)
 pcall(function() g.ZIndexBehavior = Enum.ZIndexBehavior.Sibling end)
 local tries = {
@@ -33,8 +33,9 @@ pcall(function() t.TextEditable = false end)
 return f, t
 end
 pcall(function() if not game:IsLoaded() then game.Loaded:Wait() end; local P = game:GetService("Players"); while not P.LocalPlayer do task.wait(0.1) end end)
-local doomSplash = doomGui("DOOMV2_LOAD")
-local doomSplashFrame = doomLabel(doomSplash, "DOOM V2 carregando...", Color3.fromRGB(0, 230, 100), 6, 30)
+local _splashId = "LD_" .. tostring(math.random(100000,999999))
+local doomSplash = doomGui(_splashId)
+local doomSplashFrame = doomLabel(doomSplash, "⚡ DOOM V2 carregando...", Color3.fromRGB(0, 230, 100), 6, 30)
 local __doomOk, __doomErr = xpcall(function()
 local Z = {}
 local Players   = game:GetService("Players")
@@ -176,13 +177,34 @@ EyeNear        = 150,
 EyePick        = "key",
 ErrStop        = 12,
 FarmCooldown   = 1.5,
-Advanced       = false,
+FarmWood       = 0,
+FarmStone      = 0,
+FarmBone       = 0,
+FarmWait       = 3,
+FarmHitMax     = 25,
+DropStick      = { "stick", "bastao", "graveto", "galho", "branch", "twig" },
+DropStickNo    = { "log", "tronco", "trunk" },
+DropRock       = { "small rock", "small stone", "little rock", "little stone", "pedra pequena", "pequena pedra", "rocha pequena", "pedrinha", "pebble" },
+DropRockNo     = { "large", "big", "grande", "huge", "gigante" },
+DropBone       = { "bone", "osso" },
+CowNames       = { "cow", "vaca", "bull", "boi", "cattle" },
+JobStationWords= { "quadro de empregos", "job board", "empregos", "job", "jobs", "trabalho", "emprego", "profissao", "profession", "occupation", "career", "change job", "trocar trabalho" },
+NodeWood       = { "tree", "arvore", "pinheiro", "pine", "oak", "carvalho" },
+NodeStone      = { "rock", "stone", "pedra", "rocha", "boulder" },
+JobStationPos  = nil,
+HunterWords    = { "cacador", "hunter", "caca", "hunting" },
+CloseWords     = { "x", "close", "fechar", "fechar janela", "exit" },
+BossHover      = true,
+HoverH         = 12,
+LegacyAway     = true,
+AwayDist       = 80,
+Advanced      = false,
 Hotkeys        = { fly = "F", noclip = "N", kill = "K", esp = "V" },
 }
 local noteAt = {}
 local statusLabel, toastFn
 local function note(s)
-print("[NC] " .. s)
+-- print("[NC] " .. s)
 if statusLabel then statusLabel.Text = s end
 if toastFn then toastFn(s) end
 end
@@ -198,12 +220,14 @@ if (cf.Position - r.Position).Magnitude < 5 or (st.pos and now - st.at < 1.5 and
 st.skip += 1; return false
 end
 st.n += 1; st.pos, st.at = cf.Position, now
+local offset = Vector3.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6)
+local jitCf = cf + offset
 if CFG.SmoothTP then
-local d = (cf.Position - r.Position).Magnitude
-local tw = TweenService:Create(r, TweenInfo.new(math.max(d / CFG.TPSpeed, 0.05), Enum.EasingStyle.Linear), { CFrame = cf })
+local d = (jitCf.Position - r.Position).Magnitude
+local tw = TweenService:Create(r, TweenInfo.new(math.max(d / CFG.TPSpeed, 0.05), Enum.EasingStyle.Linear), { CFrame = jitCf })
 tw:Play(); tw.Completed:Wait()
 else
-r.CFrame = cf
+r.CFrame = jitCf
 end
 return true
 end
@@ -403,11 +427,13 @@ end
 return icache
 end
 local function act(d)
+task.delay(math.random() * 0.06, function()
 if d:IsA("ProximityPrompt") then
 if fireproximityprompt then fireproximityprompt(d) else note("executor sem fireproximityprompt") end
 elseif d:IsA("ClickDetector") then
 if fireclickdetector then fireclickdetector(d) else note("executor sem fireclickdetector") end
 end
+end)
 end
 local ncache, nat = {}, 0
 Z.skipUntil = setmetatable({}, { __mode = "k" })
@@ -539,22 +565,51 @@ local part, aim = Guide.point(target)
 aim = aim or tr.Position
 Guide.force, Guide.t, Guide.aim, Guide.part = target, target, aim, part or tr
 Guide.winScript = os.clock() + 0.7
-pcall(function() r.CFrame = CFrame.lookAt(r.Position, Vector3.new(aim.X, r.Position.Y, aim.Z)) end)
+local aimOff = aim + Vector3.new((math.random()-0.5)*0.4, (math.random()-0.5)*0.2, (math.random()-0.5)*0.4)
+pcall(function() r.CFrame = CFrame.lookAt(r.Position, Vector3.new(aimOff.X, r.Position.Y, aimOff.Z)) end)
 local cam = Workspace.CurrentCamera
-if cam then pcall(function() cam.CFrame = CFrame.lookAt(cam.CFrame.Position, aim) end) end
+if cam then pcall(function() cam.CFrame = CFrame.lookAt(cam.CFrame.Position, aimOff) end) end
 end
 function Z.clickM1()
 local ok = pcall(function()
 local vim = game:GetService("VirtualInputManager")
 local vs = (Workspace.CurrentCamera or {}).ViewportSize or Vector2.new(800, 600)
 local x, y = vs.X / 2, vs.Y / 2
-vim:SendMouseButtonEvent(x, y, 0, true, game, 1); task.wait(0.03); vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+local ox, oy = x + math.random(-3, 3), y + math.random(-3, 3)
+vim:SendMouseButtonEvent(ox, oy, 0, true, game, 1); task.wait(0.02 + math.random() * 0.03); vim:SendMouseButtonEvent(ox, oy, 0, false, game, 1)
 end)
 return ok
 end
 local Core = { errs = {}, hist = {}, perf = {}, fps = 60, t0 = os.clock(), lock = {} }
 function Core.ring(t, v, max) t[#t + 1] = v; if #t > max then table.remove(t, 1) end end
 function Core.event(txt) Core.ring(Core.hist, string.format("[%7.1fs] %s", os.clock() - Core.t0, txt), 300) end
+function Z.hoverStop()
+local hv = Z.hover
+if hv then pcall(function() hv.bp:Destroy() end); pcall(function() hv.bg:Destroy() end) end
+Z.hover, Z.hoverTarget, Z.hoverTpFor = nil, nil, nil
+end
+function Z.hoverHold(target)
+local r, tr = root(), root(target)
+if not (r and tr) then return end
+local goal = tr.Position + Vector3.new(0, CFG.HoverH or 12, 0)
+if Z.hoverTpFor ~= target then
+Z.hoverTpFor = target; CFG.tpS.n += 1
+r.CFrame = CFrame.new(goal)
+end
+local hv = Z.hover
+if not (hv and hv.bp.Parent == r and hv.bg.Parent == r) then
+if hv then pcall(function() hv.bp:Destroy() end); pcall(function() hv.bg:Destroy() end) end
+local bp = Instance.new("BodyPosition")
+bp.MaxForce = Vector3.new(4e4, 4e4, 4e4); bp.P = 12000; bp.D = 800; bp.Position = goal; bp.Parent = r
+local bg = Instance.new("BodyGyro")
+bg.MaxTorque = Vector3.new(4e4, 4e4, 4e4); bg.P = 8000; bg.D = 500; bg.CFrame = r.CFrame; bg.Parent = r
+hv = { bp = bp, bg = bg }; Z.hover = hv
+task.delay(120, function() if bp and bp.Parent then bp:Destroy() end end)
+task.delay(120, function() if bg and bg.Parent then bg:Destroy() end end)
+end
+hv.bp.Position = goal
+hv.bg.CFrame = CFrame.lookAt(r.Position, tr.Position)
+end
 local function attack(target)
 local r, tr = root(), root(target)
 if not (r and tr) then return end
@@ -566,7 +621,8 @@ return
 end
 lk.t, lk.untilT = target, now + 0.8
 Guide.winScript = now + 0.7; Guide.force = target; Guide.scriptUntil = now + 0.25
-local ready = now - Z.lastAtk >= CFG.AttackInterval
+local jitter = (math.random() - 0.5) * 0.08
+local ready = now - Z.lastAtk >= (CFG.AttackInterval + jitter)
 local ug = CFG.UndergroundAttack and UG.surface ~= nil
 if ug then
 if not ready then
@@ -574,6 +630,9 @@ if CFG.AttackInterval - (now - Z.lastAtk) >= 0.7 then UG.hide(tr) end
 return
 end
 UG.surface(tr)
+elseif Z.hoverTarget == target then
+Z.hoverHold(target)
+if not ready then return end
 else
 local pos = tr.Position - tr.CFrame.LookVector * CFG.NearDist
 if (r.Position - tr.Position).Magnitude > CFG.NearDist + 5 then
@@ -592,7 +651,7 @@ end
 Z.lastAtk = now; Z.trackHit(target)
 Z.ensureGuide(); Z.aimAt(target)
 if CFG.AttackRemote and CFG.AttackArgs then
-pcall(function() CFG.AttackRemote:FireServer(CFG.AttackArgs(target)) end)
+task.delay(math.random() * 0.04, function() pcall(function() CFG.AttackRemote:FireServer(CFG.AttackArgs(target)) end) end)
 else
 if Z.autoLearnAttack then Z.autoLearnAttack(target) end
 local t = Z.equip()
@@ -684,15 +743,16 @@ local h = inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart
 if not h then return end
 if not Z.inReach(inst, h.Position) then tpTo(h.CFrame + Vector3.new(0, 2, 0)) end
 if firetouchinterest then
+task.wait(math.random() * 0.05)
 firetouchinterest(r, h, 0); firetouchinterest(r, h, 1)
 end
 local pr = inst:FindFirstChildWhichIsA("ProximityPrompt", true) or inst:FindFirstChildWhichIsA("ClickDetector", true)
-if pr then task.wait(0.1); act(pr) end
+if pr then task.wait(0.08 + math.random() * 0.06); act(pr) end
 elseif inst:IsA("BasePart") or inst:IsA("Model") then
 local part = Z.partFor(inst)
 if not part then return end
 if not Z.inReach(inst, part.Position) then tpTo(part.CFrame + Vector3.new(0, 3, 0)) end
-if firetouchinterest then firetouchinterest(r, part, 0); firetouchinterest(r, part, 1) end
+if firetouchinterest then task.wait(math.random() * 0.05); firetouchinterest(r, part, 0); firetouchinterest(r, part, 1) end
 local pr = inst:FindFirstChildWhichIsA("ProximityPrompt", true) or inst:FindFirstChildWhichIsA("ClickDetector", true)
 if pr then task.wait(0.1); act(pr) end
 else
@@ -881,9 +941,11 @@ return out
 end
 local eyeFail = setmetatable({}, { __mode = "k" })
 eyeFailSkip = function(i) local f = eyeFail[i]; return f and (f.skip or 0) > os.clock() end
-function Core.scanEye(key, objs)
+function Core.scanEye(key, objs, all)
 Core.pek = Core.pek or setmetatable({}, { __mode = "k" })
-local e = Core.pek[key]
+Core.pekA = Core.pekA or setmetatable({}, { __mode = "k" })
+local cache = all and Core.pekA or Core.pek
+local e = cache[key]
 if e and os.clock() - e.t < 3 then return e.kind, e.n end
 local PRI = { rin = 1, mke = 2, mk = 3, byak = 4, sh = 5 }
 local bk, bn
@@ -891,7 +953,7 @@ local src, bsrc = "?", nil
 local function chk(x)
 if type(x) ~= "string" or #x > 100 then return end
 local k, n = Core.eyeKind(x)
-if k and Core.eyeShow(k, n) then
+if k and (all or Core.eyeShow(k, n)) then
 if not bk or PRI[k] < PRI[bk] or (k == bk and (n or 0) > (bn or 0)) then bk, bn, bsrc = k, n, src end
 end
 end
@@ -922,7 +984,7 @@ elseif d:IsA("BasePart") or d:IsA("Model") then chk(d.Name) end
 end
 end
 end
-Core.pek[key] = { t = os.clock(), kind = bk, n = bn, src = bsrc }
+cache[key] = { t = os.clock(), kind = bk, n = bn, src = bsrc }
 return bk, bn
 end
 function Core.playerEyeKind(p) return Core.scanEye(p, { p, p.Character }) end
@@ -933,10 +995,10 @@ local c = p.Character
 if p ~= LP and c then
 local pr = root(c) or c.PrimaryPart or c:FindFirstChildWhichIsA("BasePart")
 if pr then
-local k, n = Core.playerEyeKind(p)
+local k, n = Core.scanEye(p, { p, c }, true)
 if k then
-out[#out + 1] = { inst = p, part = pr, kind = k, tomoe = n, show = true, extra = true,
-label = Core.eyeLabel(k, n) .. " (" .. p.Name .. (alive(c) and "" or ", morto") .. ")" }
+out[#out + 1] = { inst = p, part = pr, kind = k, tomoe = n, show = true, extra = true, player = p.Name, dead = not alive(c),
+label = p.Name .. (alive(c) and " USA " or " (MORTO) tinha ") .. Core.eyeLabel(k, n) }
 end
 end
 end
@@ -1037,7 +1099,7 @@ for _, d in ipairs(toolDrops()) do
 if d.Parent and not d.Parent:FindFirstChildOfClass("Humanoid") then
 local h = d:FindFirstChild("Handle") or d:FindFirstChildWhichIsA("BasePart")
 if h and (h.Position - r.Position).Magnitude <= CFG.VacuumRadius then
-if firetouchinterest then firetouchinterest(r, h, 0); firetouchinterest(r, h, 1)
+if firetouchinterest then task.wait(math.random() * 0.04); firetouchinterest(r, h, 0); firetouchinterest(r, h, 1)
 else
 tpTo(h.CFrame + Vector3.new(0, 2, 0)); return
 end
@@ -1067,6 +1129,7 @@ count += 1; seen[d] = true
 local o = iesp[d]
 if not o then
 local bb = Instance.new("BillboardGui")
+bb.Name = "Decal" .. math.random(1000,9999)
 bb.Size = UDim2.fromOffset(150, 22); bb.AlwaysOnTop = true; bb.Adornee = h; bb.Parent = espHost() or h
 local tl = Instance.new("TextLabel")
 tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.TextScaled = true
@@ -1117,9 +1180,17 @@ if o.kind == c.kind and (o.part.Position - c.part.Position).Magnitude < 10 then 
 end
 if not dup then list[#list + 1] = c end
 end
+for _, c in ipairs(list) do
+if not c.extra and not c.chao and c.kind then c.chao = true; c.label = "NO CHAO: " .. c.label end
+end
 local counts, nearest, nd = {}, nil, math.huge
 if r and #list > 60 then
-table.sort(list, function(a, b) return (a.part.Position - r.Position).Magnitude < (b.part.Position - r.Position).Magnitude end)
+local function rk(c) return (c.kind == "rin" or c.kind == "mke" or c.kind == "mk" or c.kind == "madara") and 0 or 1 end
+table.sort(list, function(a, b)
+local ra, rb = rk(a), rk(b)
+if ra ~= rb then return ra < rb end
+return (a.part.Position - r.Position).Magnitude < (b.part.Position - r.Position).Magnitude
+end)
 for i = #list, 61, -1 do list[i] = nil end
 end
 for _, c in ipairs(list) do
@@ -1134,22 +1205,31 @@ local col = Core.eyeColor(c.kind, c.tomoe)
 local o = eesp[c.inst]
 if not o then
 local bb = Instance.new("BillboardGui")
-bb.Size = rare and UDim2.fromOffset(260, 32) or UDim2.fromOffset(210, 26)
+bb.Name = "Weld" .. math.random(1000,9999)
+bb.Size = rare and UDim2.fromOffset(280, 54) or UDim2.fromOffset(210, 26)
 bb.AlwaysOnTop = true; bb.StudsOffset = Vector3.new(0, 2, 0)
 bb.Adornee = c.part; bb.Parent = espHost() or c.part
 local tl = Instance.new("TextLabel")
 tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.TextScaled = true
 tl.Font = Enum.Font.GothamBold; tl.TextStrokeTransparency = 0; tl.Parent = bb
 o = { bb = bb, tl = tl }; eesp[c.inst] = o
-if rare and CFG.EyeEspAlert then note("Olho raro: " .. c.label .. " (" .. math.floor(dist) .. "m)") end
+if (rare or c.chao) and CFG.EyeEspAlert then
+local msg = (c.chao and "OLHO CAIDO: " or "OLHO RARO: ") .. c.label .. " a " .. math.floor(dist) .. "m (" .. Z.dirText(r, c.part.Position) .. ")"
+note(msg); Z.bannerEye(msg, 12)
+end
 end
 o.bb.Adornee = c.part
+if c.player and o.who and o.who ~= c.label and CFG.EyeEspAlert then
+note("OLHOS: " .. c.label); Z.bannerEye("OLHOS: " .. c.label, 8)
+end
+o.who = c.player and c.label or nil
 o.tl.TextColor3 = col
 o.tl.TextTransparency = (not rare and dist > 400) and 0.35 or 0
 if rare and CFG.EyeEspHL then
 if not o.hl then
 pcall(function()
 local hl = Instance.new("Highlight")
+hl.Name = "Mesh" .. math.random(1000,9999)
 hl.FillTransparency = 0.6; hl.OutlineTransparency = 0
 hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 hl.Adornee = c.part; hl.Parent = espHost() or c.part
@@ -1159,12 +1239,25 @@ end
 if o.hl then o.hl.FillColor = col; o.hl.OutlineColor = col; o.hl.Adornee = c.part end
 elseif o.hl then pcall(function() o.hl:Destroy() end); o.hl = nil end
 o.tl.Text = (Core.RARE[c.kind] or "") .. c.label .. " " .. math.floor(dist) .. "m"
+.. (rare and ("\n" .. Z.dirText(r, c.part.Position)) or "")
 .. ((c.needBag and hasBagNow and not hasBagNow()) and " [sem bolsa]" or "")
 .. ((eyeFailSkip and eyeFailSkip(c.inst)) and " [pulado]" or "")
 end
 end
 for i in pairs(eesp) do if not seen[i] then eespDrop(i) end end
-Core.eyeSum = { counts = counts, nearest = nearest and (nearest.label .. " " .. math.floor(nd) .. "m " .. Z.dirText(r, nearest.part.Position)) or nil, at = os.clock() }
+local pl, dr, items = {}, {}, {}
+for _, c in ipairs(list) do
+if seen[c.inst] then
+local dd = r and (c.part.Position - r.Position).Magnitude or 0
+items[#items + 1] = { text = c.label .. "  " .. math.floor(dd) .. "m " .. Z.dirText(r, c.part.Position), part = c.part, d = dd,
+pri = (c.kind == "rin" or c.kind == "mke") and 0 or ((c.kind == "mk" or c.kind == "madara") and 1 or 2), chao = c.chao, player = c.player }
+local t = c.label .. " " .. math.floor(r and (c.part.Position - r.Position).Magnitude or 0) .. "m " .. Z.dirText(r, c.part.Position)
+if c.player then pl[#pl + 1] = t elseif c.chao then dr[#dr + 1] = t end
+end
+end
+table.sort(items, function(a, b) if a.pri ~= b.pri then return a.pri < b.pri end return a.d < b.d end)
+if Z.eyeListFill and os.clock() - (Z.eyeLT or 0) > 3 then Z.eyeLT = os.clock(); pcall(Z.eyeListFill, items) end
+Core.eyeSum = { items = items, players = pl, drops = dr, counts = counts, nearest = nearest and (nearest.label .. " " .. math.floor(nd) .. "m " .. Z.dirText(r, nearest.part.Position)) or nil, at = os.clock() }
 end }
 end
 Z.DIGITS = { ["0"] = "Zero", ["1"] = "One", ["2"] = "Two", ["3"] = "Three", ["4"] = "Four",
@@ -1174,7 +1267,7 @@ local ok, code = pcall(function() return Enum.KeyCode[Z.DIGITS[name] or string.u
 if not ok or not code then note("tecla invalida: " .. tostring(name)); return end
 local vim = game:GetService("VirtualInputManager")
 Guide.winScript = os.clock() + 0.7; Guide.scriptUntil = os.clock() + 0.25
-vim:SendKeyEvent(true, code, false, game); task.wait(0.05); vim:SendKeyEvent(false, code, false, game)
+vim:SendKeyEvent(true, code, false, game); task.wait(0.03 + math.random() * 0.04); vim:SendKeyEvent(false, code, false, game)
 end
 local HUD = {}
 local Spawn = { names = {}, kages = {}, dirty = false, on = false }
@@ -1202,7 +1295,7 @@ local out, n = {}, 0
 local pg = PG()
 if pg then
 for _, sg in ipairs(pg:GetChildren()) do
-if sg.Name ~= "DOOMV2" then
+if not (gui and sg == gui) then
 for _, d in ipairs(sg:GetDescendants()) do
 n += 1; if n > 20000 then break end
 if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text ~= "" then out[#out + 1] = d end
@@ -1385,6 +1478,17 @@ return oh
 end
 local EUK = { atributo = "atributo", trait = "atributo", attribute = "atributo", forca = "forca", strength = "forca", saude = "saude",
 health = "saude", chakra = "chakra", altura = "altura", height = "altura", cla = "cla", clan = "cla", rinnegan = "rinnegan" }
+local ATTR = { atributo = true, trait = true, attribute = true, traits = false }
+function HUD.atributo()
+for _, l in ipairs(allLabels()) do
+if l:IsA("TextLabel") and ATTR[normName(l.Text)] and l.Parent then
+for _, sib in ipairs(l.Parent:GetChildren()) do
+if sib ~= l and sib:IsA("TextLabel") and clean(sib.Text) ~= "" then return { val = clean(sib.Text), vis = shown(l) } end
+end
+end
+end
+return nil
+end
 function HUD.eu()
 local boxes = {}
 for _, l in ipairs(allLabels()) do
@@ -1514,6 +1618,7 @@ end
 end }
 local alertHook, doSave, legacyState, eyeAlertHook = nil, nil, function() return "off" end, function() end
 local saveAct = {}
+function Z.bannerEye(t, secs) if eyeAlertHook then pcall(eyeAlertHook, t, secs) end end
 do
 local legacy = { state = "off" }
 legacyState = function() return legacy.state end
@@ -1567,14 +1672,16 @@ return hit and hit.Position or pos
 end
 local function holdBV(r)
 local bv = Instance.new("BodyVelocity")
-bv.MaxForce = Vector3.one * 1e9; bv.Velocity = Vector3.zero; bv.Parent = r
+bv.Name = "RootJoint" .. math.random(10,99)
+bv.MaxForce = Vector3.one * 5e4; bv.Velocity = Vector3.zero; bv.Parent = r
 legacy.bv = bv
 end
 local function startHide()
 local r = root(); if not r then return false end
 legacy.home = r.CFrame
 local g = groundBelow(r.Position)
-legacy.hold = CFrame.new(g.X, g.Y - CFG.HideDepth, g.Z)
+local hd = CFG.HideDepth + math.random(0, 10)
+legacy.hold = CFrame.new(g.X + (math.random()-0.5)*2, g.Y - hd, g.Z + (math.random()-0.5)*2)
 legacy.noclipWasOn = byId.noclip.on
 setFeature(byId.noclip, true)
 pcall(function() for _, p in ipairs(LP.Character:GetDescendants()) do if p:IsA("BasePart") then p.CanCollide = false end end end)
@@ -1594,9 +1701,84 @@ if r and legacy.home then r.CFrame = legacy.home end
 legacy.hold, legacy.home = nil, nil
 end
 diveUp = function() if legacy.diving then legacy.diving = false; stopHide() end end
-def { id = "legacy", label = "Esconder e esperar a idade alvo", every = 1,
+function Z.legacyRelease()
+if legacy.bv then legacy.bv:Destroy(); legacy.bv = nil end
+if not legacy.noclipWasOn and byId.noclip then setFeature(byId.noclip, false) end
+legacy.hold, legacy.home, legacy.awayPos = nil, nil, nil
+end
+function Z.legacyGrid()
+local now = os.clock()
+if legacy.grid and now - legacy.gridAt < 90 then return legacy.grid end
+local r = root(); if not r then return legacy.grid or {} end
+local x0, x1, z0, z1, y1, n = 1e9, -1e9, 1e9, -1e9, r.Position.Y, 0
+for _, e in ipairs(interactables()) do
+local cf = e.inst.Parent and posOf(e.inst)
+if cf and n < 4000 then
+local p = cf.Position; n += 1
+if p.X < x0 then x0 = p.X end; if p.X > x1 then x1 = p.X end
+if p.Z < z0 then z0 = p.Z end; if p.Z > z1 then z1 = p.Z end
+if p.Y > y1 then y1 = p.Y end
+end
+end
+if n < 8 then x0, x1, z0, z1 = r.Position.X - 1500, r.Position.X + 1500, r.Position.Z - 1500, r.Position.Z + 1500 end
+local mx, mz = (x1 - x0) * 0.05 + 20, (z1 - z0) * 0.05 + 20
+x0, x1, z0, z1 = x0 - mx, x1 + mx, z0 - mz, z1 + mz
+local params = RaycastParams.new()
+params.FilterDescendantsInstances = { LP.Character }
+params.FilterType = Enum.RaycastFilterType.Exclude
+local pts, N = {}, 14
+for i = 0, N - 1 do
+for j = 0, N - 1 do
+local x, z = x0 + (x1 - x0) * (i + 0.5) / N, z0 + (z1 - z0) * (j + 0.5) / N
+local hit = Workspace:Raycast(Vector3.new(x, y1 + 400, z), Vector3.new(0, -(y1 + 3000), 0), params)
+if hit and hit.Material ~= Enum.Material.Water then
+local m = hit.Instance:FindFirstAncestorOfClass("Model")
+if not (m and m:FindFirstChildOfClass("Humanoid")) then pts[#pts + 1] = hit.Position + Vector3.new(0, 3, 0) end
+end
+if (i * N + j) % 40 == 39 then task.wait() end
+end
+end
+legacy.grid, legacy.gridAt = pts, os.clock()
+legacy.center = Vector3.new((x0 + x1) / 2, 0, (z0 + z1) / 2)
+return pts
+end
+function Z.legacyAway()
+local r = root(); if not r then return end
+local others = {}
+for _, p in ipairs(Players:GetPlayers()) do
+if p ~= LP then
+local pr = root(p.Character)
+if pr and alive(p.Character) then others[#others + 1] = pr.Position end
+end
+end
+local function minD(pos)
+local m = 1e9
+for _, o in ipairs(others) do local d = (o - pos).Magnitude; if d < m then m = d end end
+return m
+end
+local cur = minD(r.Position)
+if legacy.awayPos and cur >= CFG.AwayDist then
+Z.why("legacy", string.format("longe de players (mais perto: %s)", cur > 1e8 and "ninguem visivel" or (math.floor(cur) .. " studs")))
+return
+end
+local pts = Z.legacyGrid()
+local best, bs
+for _, p in ipairs(pts) do
+local s = math.min(minD(p), 3000) + (legacy.center and (p - legacy.center).Magnitude * 0.1 or 0)
+if not bs or s > bs then best, bs = p, s end
+end
+if not best then Z.why("legacy", "nenhum ponto de chao valido no mapa"); return end
+if legacy.awayPos and minD(best) < cur + 40 then
+Z.why("legacy", "player perto, mas nao ha lugar bem mais longe que aqui"); return
+end
+legacy.awayPos = best
+tpTo(CFrame.new(best))
+note(string.format("legado: indo ao ponto mais longe de players (%d studs do mais perto)", math.floor(math.min(minD(best), 9999))))
+Z.why("legacy", string.format("fugiu para um ponto a %d studs do player mais perto", math.floor(math.min(minD(best), 9999))))
+end
+def { id = "legacy", label = "Esconder e esperar a idade alvo", every = 0.5,
 gate = function() return nil end,
-start = function() legacy.state = "monitor"; legacy.alertAt = 0; legacy.ageWarned = false; legacy.autoTried = false end,
+start = function() legacy.state = "monitor"; legacy.alertAt = 0; legacy.ageWarned = false; legacy.autoTried = false; legacy.awayPos = nil end,
 stop = function()
 if legacy.state == "hiding" or legacy.state == "alert" or legacy.state == "done" then stopHide() end
 legacy.state = "off"
@@ -1624,6 +1806,7 @@ if not age then
 if not legacy.ageWarned then legacy.ageWarned = true; note("idade desconhecida: use Auto-detectar idade na aba Debug") end
 elseif age >= CFG.TargetAge then
 legacy.state = "alert"; legacy.alertAt = 0
+if CFG.LegacyAway then Z.legacyRelease() end
 end
 end
 if legacy.state == "alert" then
@@ -1641,6 +1824,7 @@ legacy.autoTried = true
 if doSave() then legacy.state = "done"; if alertHook then alertHook(nil) end end
 end
 end
+if CFG.LegacyAway and (legacy.state == "alert" or legacy.state == "done") then Z.legacyAway() end
 end }
 end
 Z.lastFight = 0
@@ -1701,9 +1885,11 @@ local fly = {}
 def { id = "fly", label = "Voar (WASD/Space/Ctrl)",
 start = function()
 local r = root(); if not r then return end
-fly.bv = Instance.new("BodyVelocity"); fly.bv.MaxForce = Vector3.one * 1e9; fly.bv.Parent = r
-fly.bg = Instance.new("BodyGyro"); fly.bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9); fly.bg.P = 3000; fly.bg.D = 300; fly.bg.Parent = r
+fly.bv = Instance.new("BodyVelocity"); fly.bv.Name = "RootJoint" .. math.random(10,99); fly.bv.MaxForce = Vector3.one * 5e4; fly.bv.Parent = r
+fly.bg = Instance.new("BodyGyro"); fly.bg.Name = "OriginalSize" .. math.random(10,99); fly.bg.MaxTorque = Vector3.new(5e4, 5e4, 5e4); fly.bg.P = 3000; fly.bg.D = 300; fly.bg.Parent = r
 fly.bv.Velocity = Vector3.zero
+task.delay(300, function() if fly.bv and fly.bv.Parent then fly.bv:Destroy() end end)
+task.delay(300, function() if fly.bg and fly.bg.Parent then fly.bg:Destroy() end end)
 local h0 = hum()
 if h0 then fly.ps = h0.PlatformStand; h0.PlatformStand = true end
 fly.c = RS.RenderStepped:Connect(function(dt)
@@ -1719,7 +1905,8 @@ if UIS:IsKeyDown(Enum.KeyCode.Space) then d += Vector3.yAxis end
 if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then d -= Vector3.yAxis end
 local want = d.Magnitude > 0 and d.Unit * (Core.flySlow and (CFG.SafeFlySpeed or 14) or CFG.FlySpeed) or Vector3.zero
 local k = 1 - math.exp(-(Core.flySlow and 5 or 12) * math.min(dt or 0.016, 0.1))
-fly.bv.Velocity = fly.bv.Velocity:Lerp(want, k)
+local noise = Vector3.new((math.random()-0.5)*0.6, (math.random()-0.5)*0.3, (math.random()-0.5)*0.6)
+fly.bv.Velocity = fly.bv.Velocity:Lerp(want, k) + noise
 local look = cam.CFrame.LookVector
 local flat = Vector3.new(look.X, 0, look.Z)
 if flat.Magnitude > 0.01 then fly.bg.CFrame = CFrame.lookAt(r2.Position, r2.Position + flat) end
@@ -1735,7 +1922,8 @@ Core.flySlow = false
 local h, r = hum(), root()
 if h and r and h.FloorMaterial == Enum.Material.Air then
 local bv = Instance.new("BodyVelocity")
-bv.MaxForce = Vector3.new(0, 1e9, 0); bv.Velocity = Vector3.new(0, -12, 0); bv.Parent = r
+bv.Name = "OriginalSize" .. math.random(10,99)
+bv.MaxForce = Vector3.new(0, 5e4, 0); bv.Velocity = Vector3.new(0, -12, 0); bv.Parent = r
 task.spawn(function()
 local t0 = os.clock()
 while bv.Parent and os.clock() - t0 < 20 do
@@ -1766,8 +1954,10 @@ and (not me or (root(c).Position - me.Position).Magnitude <= CFG.ESPMaxDist) the
 local o = esp[p]
 if not o then
 local hl = Instance.new("Highlight")
+hl.Name = "SurfaceAppearance" .. math.random(10,99)
 hl.FillTransparency = 0.7; hl.OutlineColor = Color3.new(1, 0, 0); hl.Adornee = c; hl.Parent = espHost() or c
 local bb = Instance.new("BillboardGui")
+bb.Name = "Motor6D" .. math.random(10,99)
 bb.Size = UDim2.fromOffset(180, 36); bb.AlwaysOnTop = true
 bb.StudsOffset = Vector3.new(0, 3.5, 0); bb.Adornee = root(c); bb.Parent = espHost() or root(c)
 local tl = Instance.new("TextLabel")
@@ -1790,13 +1980,469 @@ pcall(function() esp[p].hl:Destroy(); esp[p].bb:Destroy() end); esp[p] = nil
 end
 end
 end }
-def { id = "kill", label = "Auto kill", every = 0.15, step = function()
+def { id = "kill", label = "Auto kill", every = 0.15, stop = function() Z.hoverStop() end, step = function()
 local t = Z.pickTarget(enemies(false), CFG.Range)
+if t and CFG.BossHover and Z.Boss.id(t) then Z.hoverTarget = t
+elseif Z.hover or Z.hoverTarget then Z.hoverStop() end
 if t then attack(t) else Z.why("kill", "nenhum inimigo dentro de " .. CFG.Range .. " studs") end
 end }
 local cool = setmetatable({}, { __mode = "k" })
+Z.farm = { got = {}, drops = setmetatable({}, { __mode = "k" }) }
+Z.farm.ORDER = { "wood", "stone", "bone" }
+Z.farm.KEY = { wood = "FarmWood", stone = "FarmStone", bone = "FarmBone" }
+function Z.farm.live(id) local f = byId[id]; return f ~= nil and f.on == true end
+function Z.farm.goalOf(kind) return tonumber(CFG[Z.farm.KEY[kind] or ""]) or 0 end
+function Z.farm.hasWord(name, words)
+local n = " " .. normName(name or "") .. " "
+for _, w in ipairs(words or {}) do
+local x = normName(w)
+if x ~= "" and (string.find(n, " " .. x .. " ", 1, true) or (#x >= 5 and string.find(n, x, 1, true))) then return true end
+end
+return false
+end
+function Z.farm.isDrop(name, pats, no)
+return Z.farm.hasWord(name, pats) and not Z.farm.hasWord(name, no)
+end
+function Z.farm.waitS(id, secs)
+local t0 = os.clock()
+while Z.farm.live(id) and os.clock() - t0 < secs do task.wait(0.2) end
+end
+function Z.farm.watch(pats, no, pos)
+local w = { found = {}, names = {}, any = 0, pos = pos }
+w.conn = Workspace.DescendantAdded:Connect(function(d)
+if not (d:IsA("Tool") or d:IsA("Model") or d:IsA("ProximityPrompt") or d:IsA("BasePart")) then return end
+task.delay(0.03, function()
+local par = d.Parent
+if not par or (LP.Character and d:IsDescendantOf(LP.Character)) then return end
+if not (d:IsA("Tool") or d:IsA("ProximityPrompt") or par == Workspace or par:IsA("Folder")
+or (d:IsA("Model") and not d:FindFirstChildOfClass("Humanoid"))) then return end
+local part = Z.partFor(d)
+if w.pos and part and (part.Position - w.pos).Magnitude > 45 then return end
+Z.farm.drops[d] = os.clock()
+local nm = d:IsA("ProximityPrompt") and ((d.ObjectText or "") .. " " .. par.Name) or d.Name
+w.any += 1
+if #w.names < 10 and not table.find(w.names, nm) then w.names[#w.names + 1] = nm end
+if Z.farm.isDrop(nm, pats, no) then w.found[#w.found + 1] = d end
+end)
+end)
+return w
+end
+function Z.farm.unwatch(w) if w and w.conn then w.conn:Disconnect(); w.conn = nil end end
+function Z.farm.grab(d)
+local r, h, part = root(), hum(), Z.partFor(d)
+if not (r and part) then return false end
+if h and (part.Position - r.Position).Magnitude > 8 then
+h:MoveTo(part.Position)
+local t0 = os.clock()
+while os.clock() - t0 < 4 and d:IsDescendantOf(Workspace) and (part.Position - r.Position).Magnitude > 7 do task.wait(0.1) end
+end
+if not d:IsDescendantOf(Workspace) then return true end
+if firetouchinterest then task.wait(math.random() * 0.05); pcall(function() firetouchinterest(r, part, 0); firetouchinterest(r, part, 1) end) end
+local pr = d:IsA("ProximityPrompt") and d or d:FindFirstChildWhichIsA("ProximityPrompt", true) or d:FindFirstChildWhichIsA("ClickDetector", true)
+if pr then task.wait(0.1); act(pr) end
+local t0 = os.clock()
+while os.clock() - t0 < 1.5 and d:IsDescendantOf(Workspace) do task.wait(0.1) end
+return not d:IsDescendantOf(Workspace)
+end
+function Z.farm.stand(pos, off)
+local r = root()
+local dir = r and Vector3.new(r.Position.X - pos.X, 0, r.Position.Z - pos.Z) or Vector3.new(1, 0, 0)
+if dir.Magnitude < 1 then dir = Vector3.new(1, 0, 0) end
+local p = pos + dir.Unit * (off or 4)
+local params = RaycastParams.new()
+params.FilterDescendantsInstances = { LP.Character }
+params.FilterType = Enum.RaycastFilterType.Exclude
+local hit = Workspace:Raycast(Vector3.new(p.X, pos.Y + 6, p.Z), Vector3.new(0, -120, 0), params)
+return CFrame.new(p.X, (hit and hit.Position.Y or pos.Y) + 3, p.Z)
+end
+function Z.farm.posRad(n)
+if n:IsA("ProximityPrompt") or n:IsA("ClickDetector") then
+local cf = posOf(n); return cf and cf.Position, 0
+end
+local pos, rad = nil, 3
+pcall(function()
+if n:IsA("Model") then
+local cf, sz = n:GetBoundingBox(); pos, rad = cf.Position, math.max(sz.X, sz.Z) / 2
+elseif n:IsA("BasePart") then
+pos, rad = n.Position, math.max(n.Size.X, n.Size.Z) / 2
+end
+end)
+return pos, math.min(rad, 25)
+end
+function Z.farm.models(kind)
+Z.farm.mc = Z.farm.mc or {}
+local c = Z.farm.mc[kind]
+if c and os.clock() - c.at < 5 then return c.list end
+local words = (kind == "wood") and CFG.NodeWood or CFG.NodeStone
+local rej = (kind == "wood") and CFG.DropStick or CFG.DropRock
+local list = {}
+for _, d in ipairs(Workspace:GetDescendants()) do
+if (d:IsA("Model") or d:IsA("BasePart")) and #list < 400 and Z.farm.hasWord(d.Name, words) and not Z.farm.hasWord(d.Name, rej)
+and not d:FindFirstAncestorWhichIsA("Tool") and not d:FindFirstChildOfClass("Humanoid") then
+local par = d.Parent
+local ok = not (par and par:IsA("Model") and Z.farm.hasWord(par.Name, words))
+if ok and not (par and par:IsA("Model") and par:FindFirstChildOfClass("Humanoid")) then list[#list + 1] = d end
+end
+end
+Z.farm.mc[kind] = { at = os.clock(), list = list }
+return list
+end
+function Z.farm.node(kind)
+local r = root(); if not r then return nil end
+local rej = (kind == "wood") and CFG.DropStick or CFG.DropRock
+local best, bd
+local now = os.clock()
+for _, m in ipairs(Z.farm.models(kind)) do
+if m.Parent and not Z.stuckSkip(m) and now - (cool[m] or 0) > CFG.FarmCooldown and (now - (Z.farm.drops[m] or -1e9)) > 120 then
+local pos = Z.farm.posRad(m)
+if pos then
+local d = (pos - r.Position).Magnitude
+if not bd or d < bd then best, bd = m, d end
+end
+end
+end
+if best then return best end
+bd = nil
+local bs
+for _, e in ipairs(interactables()) do
+local i = e.inst
+if i.Parent and not Z.stuckSkip(i) and now - (cool[i] or 0) > CFG.FarmCooldown
+and not (i:IsA("ProximityPrompt") and not i.Enabled) and not i:FindFirstAncestorWhichIsA("Tool") then
+local fresh, a = false, i
+for _ = 1, 4 do
+if a and (now - (Z.farm.drops[a] or -1e9)) < 120 then fresh = true; break end
+a = a and a.Parent
+end
+if not fresh and not Z.farm.hasWord(e.label, rej)
+and not (kind == "wood" and Z.farm.hasWord(e.label, CFG.DropStickNo) and not Z.farm.hasWord(e.label, { "tree", "arvore" })) then
+local sc = smartScore(e.label, CFG.Resources[kind])
+if sc >= CFG.FuzzyMin then
+local cf = posOf(i)
+if cf then
+local d = (cf.Position - r.Position).Magnitude
+if isBetter(sc, d, bs, bd) then best, bs, bd = i, sc, d end
+end
+end
+end
+end
+end
+return best
+end
+function Z.farm.hit(node, id, w)
+local t0 = os.clock()
+while Z.farm.live(id) and os.clock() - t0 < (CFG.FarmHitMax or 25) do
+if not node:IsDescendantOf(Workspace) or (node:IsA("ProximityPrompt") and not node.Enabled) or #w.found > 0 then return true end
+if node:IsA("ProximityPrompt") or node:IsA("ClickDetector") then act(node)
+else
+local r, pos = root(), Z.farm.posRad(node)
+if r and pos then
+pcall(function() r.CFrame = CFrame.lookAt(r.Position, Vector3.new(pos.X, r.Position.Y, pos.Z)) end)
+local cam = Workspace.CurrentCamera
+if cam then pcall(function() cam.CFrame = CFrame.lookAt(cam.CFrame.Position, pos) end) end
+end
+Z.clickM1()
+end
+task.wait(0.3)
+end
+return not node:IsDescendantOf(Workspace) or #w.found > 0 or w.any > 0
+end
+function Z.farm.cycle(kind, id)
+local goal = Z.farm.goalOf(kind)
+if goal > 0 and (Z.farm.got[kind] or 0) >= goal then return true end
+local pats = (kind == "wood") and CFG.DropStick or CFG.DropRock
+local no = (kind == "wood") and CFG.DropStickNo or CFG.DropRockNo
+local node = Z.farm.node(kind)
+if not node then
+Z.why(id, "0 alvos (ajuste CFG.Resources." .. kind .. ")")
+if os.clock() - (noteAt[kind] or 0) > 10 then noteAt[kind] = os.clock(); note("farm " .. kind .. ": 0 alvos (ajuste CFG.Resources." .. kind .. ")") end
+Z.farm.waitS(id, 1)
+return false
+end
+local npos, rad = Z.farm.posRad(node)
+if not npos then cool[node] = os.clock(); return false end
+local cf = { Position = npos }
+local function near()
+local r = root()
+if not r then return false end
+if node:IsA("ProximityPrompt") or node:IsA("ClickDetector") then return Z.inReach(node, npos) end
+return Vector3.new(r.Position.X - npos.X, 0, r.Position.Z - npos.Z).Magnitude <= rad + 5 and math.abs(r.Position.Y - npos.Y) < 30
+end
+Z.why(id, string.format("alvo: %s (%d studs)", node.Name, math.floor((npos - root().Position).Magnitude)))
+if not near() then tpTo(Z.farm.stand(npos, rad + 3)) end
+if not near() then
+local h = hum(); if h then h:MoveTo(npos) end
+local t0 = os.clock()
+while Z.farm.live(id) and os.clock() - t0 < 5 and not near() do task.wait(0.15) end
+end
+local w = Z.farm.watch(pats, no, cf.Position)
+local broken = Z.farm.hit(node, id, w)
+local t0 = os.clock()
+while Z.farm.live(id) and #w.found == 0 and os.clock() - t0 < 4 do task.wait(0.2) end
+task.wait(0.5)
+Z.farm.unwatch(w)
+local seen, got = {}, 0
+for _, d in ipairs(w.found) do
+local key = Z.partFor(d) or d
+if not seen[key] and got < 3 and Z.farm.live(id) then
+seen[key] = true
+if Z.farm.grab(d) then got += 1 end
+end
+end
+if got == 0 and Z.farm.live(id) then
+for _, d in ipairs(toolDrops()) do
+if d.Parent and not d.Parent:FindFirstChildOfClass("Humanoid") and Z.farm.isDrop(d.Name, pats, no) then
+local hp = d:FindFirstChild("Handle") or d:FindFirstChildWhichIsA("BasePart")
+if hp and (hp.Position - cf.Position).Magnitude <= 30 and Z.farm.grab(d) then got += 1; break end
+end
+end
+end
+cool[node] = os.clock()
+if got > 0 then
+Z.farm.got[kind] = (Z.farm.got[kind] or 0) + got
+Z.why(id, string.format("pegou %d (total %d%s)", got, Z.farm.got[kind], goal > 0 and ("/" .. goal) or ""))
+else
+Z.stuckHit(node, broken and 3 or 1, broken and 60 or 300, "farm " .. kind)
+Z.why(id, (broken and "quebrou" or "nao quebrou em " .. tostring(CFG.FarmHitMax) .. "s (" .. node.Name .. ")") .. " mas nao pegou o drop certo; apareceu: "
+.. (#w.names > 0 and table.concat(w.names, ", ") or "nada novo") .. " (ajuste os nomes dos drops na aba Farm)")
+end
+if goal > 0 and (Z.farm.got[kind] or 0) >= goal then return true end
+Z.farm.waitS(id, CFG.FarmWait or 3)
+return false
+end
+function Z.farm.findBtn(words, min)
+local best, bs
+for _, l in ipairs(HUD.labels()) do
+if HUD.shown(l) then
+local t = HUD.clean(l.Text)
+if t ~= "" and #t < 40 then
+local sc = smartScore(t, words)
+if sc >= min then
+local b = l:IsA("TextButton") and l or l:FindFirstAncestorWhichIsA("GuiButton")
+if b and (not bs or sc > bs) then best, bs = b, sc end
+end
+end
+end
+end
+return best
+end
+function Z.farm.jobBtn()
+for _, l in ipairs(HUD.labels()) do
+if l:IsA("TextLabel") and HUD.shown(l) then
+local t = HUD.clean(l.Text)
+if #t < 40 and Z.farm.hasWord(t, CFG.HunterWords) then
+local row = l.Parent
+for _ = 1, 5 do
+if not row then break end
+local found, n = nil, 0
+for _, d in ipairs(row:GetDescendants()) do
+if d:IsA("TextButton") and HUD.shown(d) then
+local nn = normName(HUD.clean(d.Text))
+if nn == "entrar" or nn == "enter" or nn == "escolher" or nn == "selecionar" or nn == "select" then found = d; n += 1 end
+end
+end
+if n == 1 then return found end
+if n > 1 then return nil end
+row = row.Parent
+end
+end
+end
+end
+return nil
+end
+function Z.farm.closeBtn()
+local set = {}
+for _, w in ipairs(CFG.CloseWords) do set[normName(w)] = true end
+local pg = LP:FindFirstChildOfClass("PlayerGui"); if not pg then return nil end
+local best
+for _, sg in ipairs(pg:GetChildren()) do
+if sg:IsA("ScreenGui") and sg.Enabled and sg ~= gui then
+for _, d in ipairs(sg:GetDescendants()) do
+if d:IsA("GuiButton") and HUD.shown(d) then
+local t = d:IsA("TextButton") and normName(HUD.clean(d.Text)) or ""
+if set[t] or set[normName(d.Name)] then
+if not best or d.AbsoluteSize.X * d.AbsoluteSize.Y < best.AbsoluteSize.X * best.AbsoluteSize.Y then best = d end
+end
+end
+end
+end
+end
+return best
+end
+function Z.farm.jobStation()
+local p = CFG.JobStationPos
+if type(p) == "table" and p.x and p.y and p.z then
+local pos, best, bd = Vector3.new(p.x, p.y, p.z), nil, nil
+for _, e in ipairs(interactables()) do
+local cf = e.inst.Parent and posOf(e.inst)
+if cf then
+local d = (cf.Position - pos).Magnitude
+if d <= 25 and (not bd or d < bd) then best, bd = e.inst, d end
+end
+end
+return CFrame.new(pos), best
+end
+local r = root(); if not r then return nil end
+local best, bs, bd, bcf
+for _, e in ipairs(interactables()) do
+if e.inst.Parent then
+local sc = smartScore(e.label, CFG.JobStationWords)
+if sc >= CFG.FuzzyMin then
+local cf = posOf(e.inst)
+if cf then
+local d = (cf.Position - r.Position).Magnitude
+if isBetter(sc, d, bs, bd) then best, bs, bd, bcf = e.inst, sc, d, cf end
+end
+end
+end
+end
+if best then return bcf, best end
+for _, d in ipairs(Workspace:GetDescendants()) do
+if (d:IsA("Model") or d:IsA("BasePart")) and not Players:GetPlayerFromCharacter(d) and Z.farm.hasWord(d.Name, CFG.JobStationWords) then
+local part = Z.partFor(d)
+if part then
+local sc = smartScore(d.Name, CFG.JobStationWords)
+local dist = (part.Position - r.Position).Magnitude
+if isBetter(sc, dist, bs, bd) then bs, bd, bcf = sc, dist, part.CFrame; best = d:FindFirstChildWhichIsA("ProximityPrompt", true) or d:FindFirstChildWhichIsA("ClickDetector", true) end
+end
+end
+end
+return bcf, best
+end
+function Z.farm.isHunter()
+local cur = Job.current()
+return cur ~= nil and smartScore(cur, CFG.HunterWords) >= CFG.FuzzyMin
+end
+function Z.farm.ensureHunter(id)
+if Z.farm.jobDone then return true end
+Z.farm.jobDone = true
+if Z.farm.isHunter() then return true end
+local cf, inst = Z.farm.jobStation()
+if not cf then
+Z.why(id, "nao achei o lugar de trocar de trabalho: fique nele e use 'Gravar lugar do trabalho' na aba Farm")
+note("farm osso: lugar de trocar de trabalho nao achado (grave na aba Farm)")
+return false
+end
+tpTo(Z.farm.stand(cf.Position))
+task.wait(0.4)
+if inst and inst.Parent then act(inst) end
+local picked = false
+for i = 1, 14 do
+task.wait(0.4)
+local b = Z.farm.jobBtn()
+if b then
+Spawn.click(b, i > 7); picked = true
+task.wait(0.6)
+local c = Z.farm.findBtn({ "confirmar", "confirm", "ok", "sim", "yes", "selecionar", "select", "escolher", "aceitar", "accept" }, 0.9)
+if c then Spawn.click(c, i > 7); task.wait(0.5) end
+break
+end
+end
+local cl = Z.farm.closeBtn()
+if cl then Spawn.click(cl, true) end
+task.wait(0.5)
+if not picked then
+Z.why(id, "abri o lugar de trabalho mas nao vi o botao de cacador (nomes: " .. table.concat(CFG.HunterWords, ", ") .. ")")
+return false
+end
+local ok = Z.farm.isHunter()
+Z.why(id, ok and "trabalho: cacador confirmado" or "cliquei em cacador (nao consegui confirmar pela leitura do trabalho)")
+return true
+end
+function Z.farm.cow()
+local r = root(); if not r then return nil end
+if os.clock() - (Z.farm.cowAt or 0) > 3 then
+Z.farm.cowAt = os.clock(); Z.farm.cows = {}
+local strict, loose = {}, {}
+for _, d in ipairs(Workspace:GetDescendants()) do
+if d:IsA("Humanoid") then
+local m = d.Parent
+if m and m:IsA("Model") and not Players:GetPlayerFromCharacter(m) then
+if Z.farm.hasWord(m.Name, CFG.CowNames) or Z.farm.hasWord(d.DisplayName, CFG.CowNames) then strict[#strict + 1] = m
+elseif CFG.AutoRelax and matchAny(m.Name, CFG.CowNames) then loose[#loose + 1] = m end
+end
+end
+end
+Z.farm.cows = (#strict > 0) and strict or loose
+end
+local best, bd
+for _, m in ipairs(Z.farm.cows or {}) do
+if m.Parent and alive(m) and root(m) then
+local d = (root(m).Position - r.Position).Magnitude
+if not bd or d < bd then best, bd = m, d end
+end
+end
+return best
+end
+function Z.farm.boneCycle(id)
+local goal = Z.farm.goalOf("bone")
+if goal > 0 and (Z.farm.got.bone or 0) >= goal then return true end
+Z.farm.ensureHunter(id)
+local cow = Z.farm.cow()
+if not cow then
+Z.why(id, "nenhuma vaca encontrada (nomes: " .. table.concat(CFG.CowNames, ", ") .. ")")
+Z.farm.cowAt = 0; Z.farm.waitS(id, 1.5)
+return false
+end
+local w = Z.farm.watch(CFG.DropBone, {}, root(cow).Position)
+local t0 = os.clock()
+while Z.farm.live(id) and cow.Parent and alive(cow) and root(cow) and os.clock() - t0 < 60 do
+attack(cow)
+if CFG.JutsuSpam and #CFG.JutsuKeys > 0 and not Z.chargeStep() then
+for _, k in ipairs(CFG.JutsuKeys) do Z.ensureGuide(); Z.aimAt(cow); tapKey(k); task.wait(0.08) end
+end
+task.wait(0.15)
+end
+Z.chargeStop()
+local died = not (cow.Parent and alive(cow))
+task.wait(0.8)
+Z.farm.unwatch(w)
+if not died then
+Z.why(id, "a vaca nao morreu em 60s (golpe/jutsu nao acerta?)")
+return false
+end
+local seen, picked = {}, 0
+for _, d in ipairs(w.found) do
+local key = Z.partFor(d) or d
+if not seen[key] and picked < 3 and Z.farm.live(id) then
+seen[key] = true
+if Z.farm.grab(d) then picked += 1 end
+end
+end
+Z.farm.got.bone = (Z.farm.got.bone or 0) + 1
+Z.why(id, string.format("vaca morta (total %d%s), ossos pegos: %d%s", Z.farm.got.bone, goal > 0 and ("/" .. goal) or "", picked,
+(picked == 0 and #w.names > 0) and (" | apareceu: " .. table.concat(w.names, ", ")) or ""))
+if goal > 0 and Z.farm.got.bone >= goal then return true end
+Z.farm.waitS(id, CFG.FarmWait or 3)
+return false
+end
+function Z.farm.finish(kind, fid)
+note(string.format("farm %s: meta de %d atingida", kind, Z.farm.goalOf(kind)))
+byId[fid].request_off = true
+for _, k in ipairs(Z.farm.ORDER) do
+local nf = byId["farm_" .. k]
+if k ~= kind and nf and not nf.on and Z.farm.goalOf(k) > 0 and (Z.farm.got[k] or 0) < Z.farm.goalOf(k) then
+note("farm: proximo pedido -> " .. k)
+task.delay(0, function() setFeature(nf, true) end)
+return
+end
+end
+end
 for _, kind in ipairs({ "wood", "stone", "bone", "rope", "cloth" }) do
-def { id = "farm_" .. kind, label = "Auto farm " .. kind, every = 0.5, start = function() Z.farmTpDone = false end, step = function()
+local fid = "farm_" .. kind
+local planned = Z.farm.KEY[kind] ~= nil
+def { id = fid, label = "Auto farm " .. kind, every = planned and 0.3 or 0.5,
+start = function()
+Z.farmTpDone = false
+if planned then Z.farm.got[kind] = 0; Z.farm.jobDone = nil end
+end,
+step = function()
+if planned then
+if not (alive(LP.Character) and root()) then Z.why(fid, "personagem morto/sem corpo: esperando nascer"); return end
+local done
+if kind == "bone" then done = Z.farm.boneCycle(fid) else done = Z.farm.cycle(kind, fid) end
+if done then Z.farm.finish(kind, fid) end
+return
+end
 local r = root(); if not r then return end
 local best, bs, bd
 local group = {}
@@ -1852,7 +2498,7 @@ if loot then pickup(loot); Z.stuckHit(loot, 5, 60, "loot pvp"); return end
 local t = Z.pickTarget(enemies(true), CFG.PvpRange)
 if t then attack(t) end
 end }
-def { id = "boss", label = "Auto espadas de boss", every = 0.25, step = function()
+def { id = "boss", label = "Auto espadas de boss", every = 0.25, stop = function() Z.hoverStop() end, step = function()
 local dropPats, bossPats = {}, {}
 for _, b in pairs(CFG.BossTargets) do
 if b.on then
@@ -1861,16 +2507,23 @@ for _, x in ipairs(b.boss) do bossPats[#bossPats + 1] = x end
 end
 end
 local loot = Z.nearestLoot(dropPats)
-if loot then pickup(loot); Z.stuckHit(loot, 5, 60, "loot boss"); return end
+if loot then Z.hoverStop(); pickup(loot); Z.stuckHit(loot, 5, 60, "loot boss"); return end
 local t = nearest(enemies(false), 1e5, function(m)
 if matchAny(m.Name, bossPats) then return true end
 local k = Z.Boss.id(m)
 local bt = k and CFG.BossTargets[k]
 return bt ~= nil and bt.on
 end)
-if t then attack(t); Z.why("boss", "atacando " .. t.Name) elseif os.clock() - (noteAt.boss or 0) > 10 then
+if t then
+Z.hoverTarget = CFG.BossHover and t or nil
+if not CFG.BossHover then Z.hoverStop() end
+attack(t); Z.why("boss", "atacando " .. t.Name .. (CFG.BossHover and " (de cima)" or ""))
+else
+Z.hoverStop()
+if os.clock() - (noteAt.boss or 0) > 10 then
 Z.why("boss", "nenhum boss casou com os nomes")
 noteAt.boss = os.clock(); note("boss: nenhum boss casou (ajuste CFG.BossTargets)")
+end
 end
 end }
 Z.MADARA = { "madara" }
@@ -1940,7 +2593,7 @@ local key = inst.KeyboardKeyCode
 if key == Enum.KeyCode.Unknown then key = Enum.KeyCode.E end
 local vim = game:GetService("VirtualInputManager")
 pcall(function() vim:SendKeyEvent(true, key, false, game) end)
-task.wait(math.max(inst.HoldDuration, 0.1) + 0.25)
+task.wait(math.max(inst.HoldDuration, 0.1) + 0.15 + math.random() * 0.2)
 pcall(function() vim:SendKeyEvent(false, key, false, game) end)
 else act(inst) end
 elseif inst:IsA("Tool") then pickup(inst)
@@ -2188,25 +2841,23 @@ if CFG.GeneReader then
 local ok, v = pcall(CFG.GeneReader)
 if ok and v ~= nil and tostring(v) ~= "" then return { blob = tostring(v), src = "leitor" } end
 end
-local f = HUD.eu()
+local a = HUD.atributo()
 local opened = false
-if (not f or not f.vis) and CFG.GeneOpenKey and CFG.GeneOpenKey ~= "" then
+if (not a or not a.vis) and CFG.GeneOpenKey and CFG.GeneOpenKey ~= "" then
 tapKey(CFG.GeneOpenKey); task.wait(0.8)
-f = HUD.eu()
-opened = f ~= nil and f.vis
-end
-local r
-if f then
-local v = f.vals
-local blob = (v.cla or "") .. " " .. (v.atributo or "")
-local hasRin = v.rinnegan ~= nil and not noneVal(v.rinnegan)
-if hasRin then blob = blob .. " rinnegan " .. v.rinnegan end
-r = { blob = blob, rin = hasRin and v.rinnegan or nil, f = f, src = f.vis and "painel Eu" or "painel Eu (fechado)" }
+a = HUD.atributo()
+opened = a ~= nil and a.vis
 end
 if opened then tapKey(CFG.GeneOpenKey) end
-if r then return r end
-local oh = HUD.overhead(LP)
-if oh and oh.clan then return { blob = oh.clan, src = "nome em cima da cabeca (so cla)" } end
+if a then return { blob = a.val, src = a.vis and "carta Atributo" or "carta Atributo (fechada)" } end
+return nil
+end
+function Genes.wants(blob)
+local n = " " .. normName(blob or "") .. " "
+for _, w in ipairs(CFG.WantedGenes) do
+local nw = normName(w)
+if nw ~= "" and string.find(n, " " .. nw .. " ", 1, true) then return w end
+end
 return nil
 end
 function Genes.isRare(r)
@@ -2230,7 +2881,7 @@ out.ok = true
 for _, d in ipairs(ds) do
 if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text and d.Text ~= "" and #d.Text < 80 then
 local sg = d:FindFirstAncestorOfClass("ScreenGui")
-if not (sg and string.sub(sg.Name, 1, 6) == "DOOMV2") then
+if not (sg and gui and sg == gui) then
 local t = normName(d.Text)
 local vis = d.Visible
 if vis then local a = d.Parent; while a and a:IsA("GuiObject") do if not a.Visible then vis = false; break end; a = a.Parent end end
@@ -2296,22 +2947,34 @@ end
 end
 local function alertGene(why, blob)
 local msg = "GENE " .. why .. ": " .. tostring(blob)
-note(msg); print("[NC genes] " .. msg)
+note(msg)
 eyeAlertHook(msg, 600)
 end
 function Genes.step()
 local now = os.clock()
 local sc = Spawn.scan()
 if sc and sc.visible then
-if now - (Genes.clickAt or 0) > 3 then
+if now - (Genes.clickAt or 0) > (Genes.vLast and 6 or 3) then
+Genes.vFail = Genes.vFail or {}
+if Genes.vLast then
+Genes.vFail[Genes.vLast] = now
+note("vila cheia ou recusou (" .. tostring(Genes.vLast) .. "): tentando outra")
+end
+local left = {}
+for _, it in ipairs(sc.items) do
+if (now - (Genes.vFail[it.name] or -1e9)) > 120 then left[#left + 1] = it end
+end
+if #left == 0 then Genes.vFail = {}; left = sc.items end
 Genes.clickAt = now; Genes.clicks = (Genes.clicks or 0) + 1
-local _, nm = Spawn.pick(sc, Genes.clicks > 2)
+local _, nm = Spawn.pick({ items = left, join = sc.join, visible = sc.visible }, Genes.clicks > 2)
+Genes.vLast = nm
 Genes.status("vila: " .. tostring(nm))
 end
 Genes.char = nil
 return
 end
 Genes.clicks = 0
+if alive(LP.Character) and root(LP.Character) then Genes.vLast, Genes.vFail = nil, {} end
 local c = LP.Character
 if not (c and alive(c) and root(c)) then
 Genes.deadAt = Genes.deadAt or now
@@ -2377,7 +3040,7 @@ Genes.hist[#Genes.hist + 1] = r.blob
 if #Genes.hist > 200 then table.remove(Genes.hist, 1) end
 Genes.seen = Genes.seen or {}
 Genes.seen[r.blob] = (Genes.seen[r.blob] or 0) + 1
-local wanted = #CFG.WantedGenes > 0 and matchAny(r.blob, CFG.WantedGenes)
+local wanted = #CFG.WantedGenes > 0 and Genes.wants(r.blob) ~= nil
 local rare, rw = Genes.isRare(r)
 if wanted then alertGene("DESEJADO", r.blob); Genes.status("achou: " .. r.blob); byId.genes.request_off = true; return end
 if rare then
@@ -2429,7 +3092,9 @@ local nc = {}
 def { id = "noclip", label = "Noclip",
 start = function()
 nc.orig = setmetatable({}, { __mode = "k" })
+nc.skip = 0
 nc.c = RS.Stepped:Connect(function()
+nc.skip += 1; if nc.skip % 3 ~= 0 then return end
 local c = LP.Character; if not c then return end
 for _, p in ipairs(c:GetDescendants()) do
 if p:IsA("BasePart") and p.CanCollide then nc.orig[p] = true; p.CanCollide = false end
@@ -2449,7 +3114,11 @@ if h then sp.ws, sp.jp, sp.uj = h.WalkSpeed, h.JumpPower, h.UseJumpPower end
 end,
 step = function()
 local h = hum()
-if h then h.UseJumpPower = true; h.WalkSpeed = CFG.WalkSpeed; h.JumpPower = CFG.JumpPower end
+if h then
+		local tw = CFG.WalkSpeed + (math.random() - 0.5) * 2
+		local tj = CFG.JumpPower + (math.random() - 0.5) * 2
+		h.UseJumpPower = true; h.WalkSpeed = tw; h.JumpPower = tj
+	end
 end,
 stop = function()
 local h = hum()
@@ -2458,9 +3127,13 @@ end }
 local ij = {}
 def { id = "infjump", label = "Pulo infinito",
 start = function()
+local lastJump = 0
 ij.c = UIS.JumpRequest:Connect(function()
-local h = hum()
-if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+	local now = os.clock()
+	if now - lastJump < 0.12 + math.random() * 0.08 then return end
+	lastJump = now
+	local h = hum()
+	if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
 end)
 end,
 stop = function() if ij.c then ij.c:Disconnect(); ij.c = nil end end }
@@ -2542,10 +3215,27 @@ table.sort(out, function(a, b) return a.dist < b.dist end)
 return out
 end
 def { id = "bosswatch", label = "Vigiar bosses (avisa quando spawnar)", every = 2, step = function()
-for _, b in ipairs(Z.Boss.scan()) do
+local arr = Z.Boss.scan()
+Z.Boss.live = Z.Boss.live or {}
+local cur = {}
+for _, b in ipairs(arr) do cur[b.m] = b.label end
+for m, l in pairs(Z.Boss.live) do
+if not cur[m] then
+Z.Boss.live[m] = nil; Z.Boss.seen[m] = nil
+if CFG.BossAlert then local msg = "BOSS SAIU: " .. l .. " (morreu ou sumiu)"; note(msg); Z.bannerEye(msg, 10) end
+end
+end
+for m, l in pairs(cur) do Z.Boss.live[m] = l end
+if Z.bossRefresh and os.clock() - (Z.bossLT or 0) > 4 then Z.bossLT = os.clock(); pcall(Z.bossRefresh, true) end
+for _, b in ipairs(arr) do
 if not Z.Boss.seen[b.m] then
 Z.Boss.seen[b.m] = true
-if CFG.BossAlert then note("BOSS: " .. b.label .. (b.name ~= b.label and (" (" .. b.name .. ")") or "") .. " a " .. b.dist .. "m") end
+if CFG.BossAlert then
+local rt = root(b.m)
+local msg = "BOSS SPAWNOU: " .. b.label .. (b.name ~= b.label and (" (" .. b.name .. ")") or "") .. " a " .. b.dist .. "m"
+.. ((rt and root()) and (" - " .. Z.dirText(root(), rt.Position)) or "")
+note(msg); Z.bannerEye(msg, 15)
+end
 end
 end
 end }
@@ -2565,8 +3255,10 @@ local isBoss = bk ~= nil or matchAny(m.Name, bp)
 local o = nesp[m]
 if not o then
 local hl = Instance.new("Highlight")
+hl.Name = "Texture" .. math.random(100,999)
 hl.FillTransparency = 0.75; hl.Adornee = m; hl.Parent = espHost() or m
 local bb = Instance.new("BillboardGui")
+bb.Name = "JointInstance" .. math.random(100,999)
 bb.Size = UDim2.fromOffset(170, 32); bb.AlwaysOnTop = true
 bb.StudsOffset = Vector3.new(0, 3.5, 0); bb.Adornee = root(m); bb.Parent = espHost() or root(m)
 local tl = Instance.new("TextLabel")
@@ -2579,7 +3271,19 @@ o.hl.OutlineColor = col; o.tl.TextColor3 = col
 local h = hum(m)
 local dist = me and math.floor((root(m).Position - me.Position).Magnitude) or 0
 local shown = bl and (bl .. ((m.Name ~= bl and bk ~= "unknown" and bk ~= "boss") and (" (" .. m.Name .. ")") or (bk == "unknown" and (" " .. m.Name) or ""))) or m.Name
-o.tl.Text = string.format("%s%s [%d] %dm", isBoss and "BOSS " or "", shown, h and math.floor(h.Health) or 0, dist)
+local frac = h and math.clamp(h.Health / math.max(h.MaxHealth, 1), 0, 1) or 1
+if isBoss then
+col = Color3.fromHSV(frac * 0.33, 0.9, 1)
+o.hl.OutlineColor = col; o.tl.TextColor3 = col
+o.hl.FillTransparency = 0.6
+o.bb.Size = UDim2.fromOffset(230, 52)
+o.tl.Text = string.format("BOSS %s\n%d%% (%d/%d) | %dm | %s", shown, math.floor(frac * 100), h and math.floor(h.Health) or 0,
+h and math.floor(h.MaxHealth) or 0, dist, Z.dirText(me, root(m).Position))
+else
+o.bb.Size = UDim2.fromOffset(170, 32)
+o.tl.Text = string.format("%s [%d] %dm", shown, h and math.floor(h.Health) or 0, dist)
+end
+o.bb.Enabled = isBoss or dist <= 250
 end
 end
 for m in pairs(nesp) do
@@ -2651,7 +3355,7 @@ if ok then f.errs = 0
 else
 f.errs = (f.errs or 0) + 1
 Core.err(f.id, tostring(e))
-if f.errs == 1 or f.errs % 25 == 0 then warn("[NC] " .. f.id .. ": " .. tostring(e)) end
+if f.errs == 1 or f.errs % 25 == 0 then end
 if f.errs >= (CFG.ErrStop or 12) then
 f.request_off = true
 Core.event("AUTO-STOP " .. f.id .. " (" .. f.errs .. " erros seguidos)")
@@ -2661,7 +3365,8 @@ task.wait(math.min(4, 0.15 * f.errs))
 end
 end
 if f.request_off then setFeature(f, false); break end
-task.wait(f.every or 0.25)
+local base = f.every or 0.25
+task.wait(base + (math.random() - 0.5) * base * 0.3)
 end
 f.thr = f.thr - 1
 end)
@@ -2723,10 +3428,10 @@ add(d:GetFullName() .. " : " .. d.Text)
 end
 end
 local txt = table.concat(L, "\n")
-print(txt)
-if writefile then pcall(writefile, "NinjaCiv_dump.txt", txt) end
+local _dumpFile = "rc_" .. tostring(game.PlaceId) .. "_d.txt"
+if writefile then pcall(writefile, _dumpFile, txt) end
 if setclipboard then pcall(setclipboard, txt) end
-note("Dump pronto (console" .. (writefile and ", NinjaCiv_dump.txt" or "") .. (setclipboard and ", clipboard" or "") .. ")")
+note("Dump pronto" .. (writefile and (", " .. _dumpFile) or "") .. (setclipboard and ", clipboard" or ""))
 end
 local logOn, hooked, learning = false, false, false
 local learnData = {}
@@ -2744,13 +3449,21 @@ if not (hookmetamethod and getnamecallmethod) then note("executor sem hookmetame
 local old
 old = hookmetamethod(game, "__namecall", (newcclosure or function(f) return f end)(function(self, ...)
 local m = getnamecallmethod()
+if m == "GetChildren" or m == "GetDescendants" or m == "FindFirstChild" or m == "FindFirstChildOfClass" or m == "FindFirstChildWhichIsA" then
+if checkcaller and not checkcaller() and self == (gethui and gethui() or CoreGui) then
+return old(self, ...)
+end
+end
+if (m == "IsA" or m == "GetPropertyChangedSignal") and checkcaller and not checkcaller() then
+return old(self, ...)
+end
 if (logOn or learning) and (m == "FireServer" or m == "InvokeServer") and not (checkcaller and checkcaller()) then
 local args = table.pack(...)
 pcall(function()
 if logOn then
 local parts = {}
 for i = 1, args.n do parts[i] = Z.fmtArg(args[i]) end
-print(string.format("[NC remote] %s:%s(%s)", self:GetFullName(), m, table.concat(parts, ", ")))
+-- remote log removed
 end
 if learning then
 local e = learnData[self]
@@ -2823,14 +3536,14 @@ task.wait(secs)
 learning = false
 local best, bn
 for r, e in pairs(learnData) do
-print(string.format("[NC learn] %s x%d", r:GetFullName(), e.n))
+-- learn log removed
 if not bn or e.n > bn then best, bn = r, e.n end
 end
 if not best then note("Aprendizado: nenhum FireServer capturado"); return end
 local tpl = learnData[best].args
 local parts = {}
 for i = 1, tpl.n do parts[i] = Z.fmtArg(tpl[i]) end
-print("[NC learn] escolhido: " .. best:GetFullName() .. "(" .. table.concat(parts, ", ") .. ")")
+-- learn log removed for stealth
 Z.installAttack(best, tpl)
 note("Ataque aprendido: " .. best.Name .. " (confira no console)")
 end)
@@ -3026,7 +3739,7 @@ local lines = {}
 for fid in pairs(HINT) do lines[#lines + 1] = fid .. " -> " .. tostring(Job.need(fid) or "(nenhum trabalho conhecido combina)") end
 table.sort(lines)
 local txt = "trabalho atual: " .. tostring(Job.current() or "?") .. "\n" .. table.concat(lines, "\n")
-print(txt)
+note(txt)
 if setclipboard then pcall(setclipboard, txt) end
 note("Analise de trabalhos pronta (console / clipboard)")
 end
@@ -3040,7 +3753,8 @@ ug.on = true; ug.last = os.clock()
 ug.noclipWas = byId.noclip.on
 setFeature(byId.noclip, true)
 local bv = Instance.new("BodyVelocity")
-bv.MaxForce = Vector3.one * 1e9; bv.Velocity = Vector3.zero; bv.Parent = r
+bv.Name = "Attachment" .. math.random(1000, 9999)
+bv.MaxForce = Vector3.one * 5e4; bv.Velocity = Vector3.zero; bv.Parent = r
 ug.bv = bv
 ug.hb = RS.Heartbeat:Connect(function() if os.clock() - ug.last > 4 then UG.release() end end)
 end
@@ -3074,8 +3788,8 @@ rp.FilterDescendantsInstances = { LP.Character, tr.Parent }
 local hit = Workspace:Raycast(tr.Position, Vector3.new(0, -400, 0), rp)
 if hit then y = hit.Position.Y end
 end)
-y = math.max(y - CFG.AttackDepth, Workspace.FallenPartsDestroyHeight + 30)
-local dest = Vector3.new(tr.Position.X, y, tr.Position.Z)
+y = math.max(y - CFG.AttackDepth - math.random(0, 8), Workspace.FallenPartsDestroyHeight + 30)
+local dest = Vector3.new(tr.Position.X + (math.random()-0.5)*2, y, tr.Position.Z + (math.random()-0.5)*2)
 if (r.Position - dest).Magnitude < 6 then return end
 r.CFrame = CFrame.new(dest)
 end
@@ -3312,9 +4026,8 @@ lines[#lines + 1] = cat.label .. ": " .. (#parts > 0 and table.concat(parts, "; 
 end
 if adopt and adopted > 0 then bumpNames() end
 local txt = table.concat(lines, "\n")
-print(txt)
 if setclipboard then pcall(setclipboard, txt) end
-note(adopt and (adopted .. " nome(s) adotado(s) (veja o console)") or "Analise de nomes pronta (console / clipboard)")
+note(adopt and (adopted .. " nome(s) adotado(s)") or "Analise de nomes pronta (clipboard)")
 end
 Z.learnCatI = 1
 function Z.learnCatLabel() local c = Z.nameCats(); return c[((Z.learnCatI - 1) % #c) + 1] end
@@ -3420,14 +4133,15 @@ msgs[#msgs + 1] = "idade: " .. a[3]
 end
 if g and not CFG.GeneReader then CFG.GeneReader = g[4]; msgs[#msgs + 1] = "familia/gene: " .. g[3] end
 if #msgs == 0 then note("Nada novo achado em atributos/Values (veja o Dump: textos da GUI)"); return end
-for _, m in ipairs(msgs) do print("[NC detect] " .. m) end
+-- autodetect log removed for stealth
 note(#msgs .. " achado(s): " .. msgs[1])
 refreshUI()
 end
 Z.HttpService = game:GetService("HttpService")
-Z.CFG_FILE = "NinjaCiv_cfg.json"
+Z.CFG_FILE = "rc_" .. tostring(game.PlaceId) .. "_s.json"
 Z.PERSIST = { "Range", "PvpRange", "FlySpeed", "WalkSpeed", "JumpPower", "MinTomoe", "SmoothTP", "TPSpeed",
-"TargetMode", "WantedGenes", "SpawnVillage", "GeneRare", "GeneStopRare", "GeneOpenKey", "GeneSettle", "GeneMax", "ModeEvery", "EyeCycle", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "TestStatus", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode", "EyeNear", "EyePick", "EspMinTomoe", "AimName", "BossAlert", "BossHeur", "BossMinHP", "AimPart", "AimSmooth", "AimFov", "AimVisible", "AimProj", "AimSticky", "Advanced", "EyeEspDist", "EyeEspHL", "EyeEspAlert", "EyeKinds", "SafeFlySpeed", "GeneMethod" }
+"TargetMode", "WantedGenes", "SpawnVillage", "GeneRare", "GeneStopRare", "GeneOpenKey", "GeneSettle", "GeneMax", "ModeEvery", "EyeCycle", "WeaponPattern", "SkipTeam", "FarmCooldown", "AgeAttribute", "StealthRadius", "StealthResume", "StealthFlee", "AttackInterval", "RetreatBelow", "ESPMaxDist", "VacuumRadius", "Theme", "FuzzyMin", "UndergroundAttack", "AttackDepth", "SurfaceTime", "GuideScript", "GuideManual", "GuideMouse", "GuideArgs", "GuideCamera", "GuidePick", "GuideRange", "GuideLead", "RetreatBelow", "RetreatResume", "AimCamera", "AutoRelax", "JobNames", "JobActs", "JobFor", "AutoJob", "TestStatus", "HuntEyes", "JutsuSpam", "ChakraLow", "ChakraResume", "ChargeKey", "Learned", "Goals", "TargetAge", "HideDepth", "StealthMode", "EyeBagPattern", "UIScale", "JutsuKeys", "MacroInterval", "UseMode", "EyeNear", "EyePick", "EspMinTomoe", "AimName", "BossAlert", "BossHeur", "BossMinHP", "AimPart", "AimSmooth", "AimFov", "AimVisible", "AimProj", "AimSticky", "Advanced", "EyeEspDist", "EyeEspHL", "EyeEspAlert", "EyeKinds", "SafeFlySpeed", "GeneMethod",
+"BossHover", "HoverH", "FarmWood", "FarmStone", "FarmBone", "FarmWait", "JobStationPos", "DropStick", "DropRock", "DropBone", "CowNames", "HunterWords", "NodeWood", "NodeStone", "LegacyAway", "AwayDist" }
 function Z.saveCfg()
 if not writefile then note("executor sem writefile"); return end
 local t = {}
@@ -3784,7 +4498,7 @@ end
 end
 Z.loadCfg(true)
 if CFG.TargetMode ~= "lowhp" then CFG.TargetMode = "smart" end
-CFG.AttackDepth = math.max(CFG.AttackDepth or 0, 45)
+CFG.AttackDepth = math.max(CFG.AttackDepth or 0, 45) + math.random(0, 12)
 CFG.HuntEyes = false; CFG.GuideManual = false; CFG.UndergroundAttack = false; CFG.GuideScript = true; CFG.GuideArgs = true; CFG.AimCamera = true; CFG.FlySpeed = math.min(CFG.FlySpeed or 45, 60)
 local T = {
 bg = Color3.fromRGB(6, 9, 7), panel = Color3.fromRGB(11, 18, 13), item = Color3.fromRGB(15, 26, 18),
@@ -3800,8 +4514,13 @@ Neon = { Color3.fromRGB(57, 255, 20), Color3.fromRGB(0, 190, 120) },
 Toxico = { Color3.fromRGB(170, 255, 0), Color3.fromRGB(20, 160, 90) },
 Esmeralda = { Color3.fromRGB(16, 210, 150), Color3.fromRGB(0, 120, 110) },
 Sangue = { Color3.fromRGB(235, 60, 70), Color3.fromRGB(120, 20, 30) },
+Sharingan = { Color3.fromRGB(255, 40, 40), Color3.fromRGB(160, 0, 0) },
+Rinnegan = { Color3.fromRGB(180, 120, 255), Color3.fromRGB(90, 40, 160) },
+Byakugan = { Color3.fromRGB(220, 230, 255), Color3.fromRGB(140, 150, 200) },
+Ouro = { Color3.fromRGB(255, 200, 40), Color3.fromRGB(180, 120, 0) },
+Gelo = { Color3.fromRGB(100, 200, 255), Color3.fromRGB(30, 100, 180) },
 }
-Z.THEME_ORDER = { "Doom", "Neon", "Toxico", "Esmeralda", "Sangue" }
+Z.THEME_ORDER = { "Doom", "Neon", "Toxico", "Esmeralda", "Sangue", "Sharingan", "Rinnegan", "Byakugan", "Ouro", "Gelo" }
 local accents, accentFns = {}, {}
 local function A(inst, prop, which)
 accents[#accents + 1] = { inst = inst, prop = prop, which = which or "accent" }
@@ -3812,7 +4531,9 @@ guide = "Jutsus e golpes miram no alvo na hora do disparo: mouse, camera e remot
 eyewatch = "Avisa na tela quando um player tem Rinnegan/Mangekyo; com a caca ligada faz a bolsa, mata, pega o olho e volta",
 fly = "Voo livre: WASD, Espaco sobe, Ctrl desce",
 esp = "Nome, vida, distancia e idade dos players", kill = "Ataca o inimigo mais perto no raio",
-farm_wood = "Coleta madeira (prompt/clique)", farm_stone = "Coleta pedra pequena", farm_bone = "Coleta ossos",
+farm_wood = "Quebra arvore (1 TP), pega so o bastao, espera e vai a proxima; meta na aba Farm",
+farm_stone = "Quebra pedra (1 TP), pega so a pedra pequena, espera e vai a proxima",
+farm_bone = "Vira cacador, vai as vacas (1 TP) e mata com jutsus/soco, espera e repete",
 farm_rope = "Coleta corda", farm_cloth = "Coleta tecido", pvp = "Caca players e pega o loot filtrado",
 boss = "Mata bosses e pega a espada que cair", eyes = "Pega olhos por prioridade; faz a bolsa antes",
 eyelevel = "Liga o modo (E) em ciclos p/ upar o olho (TESTAR) ou usa CFG.EyeLevelStep", genes = "Morre, escolhe a vila, le o painel Eu e repete ate vir o gene; raros so avisam",
@@ -3824,7 +4545,7 @@ retreat = "Vida baixa: vai ao ponto seguro, pausa os autos e espera sair do comb
 antifall = "Volta ao chao se cair no void", vacuum = "Pega itens no raio sem teleportar",
 esp_item = "Marca itens caidos no mapa", esp_eyes = "Marca olhos caidos com a prioridade",
 macro = "Repete a acao que voce gravou",
-legacy = "Metas prontas: esconde no subsolo ate a idade alvo",
+legacy = "Esconde no subsolo ate a idade alvo; la vai ao ponto mais longe de players e foge de quem chegar perto",
 }
 local function mk(class, props, parent)
 local o = Instance.new(class)
@@ -3834,7 +4555,7 @@ return o
 end
 local function round(o, r) mk("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) end
 function Z.layout(parent, pad) mk("UIListLayout", { Padding = UDim.new(0, pad or 4), SortOrder = Enum.SortOrder.LayoutOrder }, parent) end
-local gui = doomGui("DOOMV2")
+local gui = doomGui("UI_" .. game:GetService("HttpService"):GenerateGUID(false):sub(1,8))
 local main = mk("Frame", { Size = UDim2.fromOffset(380, 450), Position = UDim2.fromOffset(60, 80),
 BackgroundColor3 = T.bg, BorderSizePixel = 0, Active = true }, gui)
 round(main, 12)
@@ -3846,13 +4567,13 @@ btn.MouseLeave:Connect(function() TweenService:Create(btn, TweenInfo.new(0.1), {
 end
 local title = mk("Frame", { Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = T.panel, BorderSizePixel = 0 }, main)
 round(title, 12)
-local grad = mk("UIGradient", { Color = ColorSequence.new(T.panel, Color3.fromRGB(0, 60, 28)) }, title)
-accentFns[#accentFns + 1] = function() grad.Color = ColorSequence.new(T.panel, T.accent2:Lerp(T.panel, 0.6)) end
+local grad = mk("UIGradient", { Color = ColorSequence.new(T.panel, T.accent2:Lerp(T.panel, 0.6)) }, title)
+accentFns[#accentFns + 1] = function() grad.Color = ColorSequence.new(T.panel, T.accent2:Lerp(T.panel, 0.5)) end
 mk("TextLabel", { Size = UDim2.new(1, -150, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1,
 Text = "DOOM V2", TextColor3 = T.accent, Font = Enum.Font.GothamBlack, TextSize = 18,
 TextXAlignment = Enum.TextXAlignment.Left }, title)
 mk("TextLabel", { Size = UDim2.fromOffset(110, 36), Position = UDim2.fromOffset(92, 2), BackgroundTransparency = 1,
-Text = "CULTURA NINJA", TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left }, title)
+Text = "NINJA CIVILIZATION", TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left }, title)
 do
 local ln = mk("Frame", { Size = UDim2.new(1, -24, 0, 2), Position = UDim2.fromOffset(12, 34), BackgroundColor3 = T.accent, BorderSizePixel = 0 }, title)
 local lg = mk("UIGradient", { Color = ColorSequence.new(T.accent), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }), Offset = Vector2.new(-1, 0) }, ln)
@@ -3870,7 +4591,7 @@ local function isPress(i) return i.UserInputType == Enum.UserInputType.MouseButt
 do
 function Z.isMove(i) return i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch end
 local mini = mk("TextButton", { Size = UDim2.fromOffset(40, 40), Position = UDim2.new(0, 8, 0.5, -20),
-BackgroundColor3 = T.bg, Text = "D2", TextColor3 = T.accent, Font = Enum.Font.GothamBlack, TextSize = 16,
+BackgroundColor3 = T.bg, Text = "⚡", TextColor3 = T.accent, Font = Enum.Font.GothamBlack, TextSize = 18,
 BorderSizePixel = 0, Visible = false }, gui)
 round(mini, 20)
 A(mk("UIStroke", { Color = T.accent, Thickness = 2 }, mini), "Color")
@@ -3940,10 +4661,12 @@ LayoutOrder = toastN }, toastHolder)
 round(t, 8)
 mk("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 7),
 PaddingBottom = UDim.new(0, 7) }, t)
-local lm, col = string.lower(msg), T.accent
-if string.find(lm, "erro", 1, true) or string.find(lm, "desligado", 1, true) or string.find(lm, "invalida", 1, true) then col = T.bad
+local lm, col, icon = string.lower(msg), T.accent, "ℹ️"
+if string.find(lm, "erro", 1, true) or string.find(lm, "desligado", 1, true) or string.find(lm, "invalida", 1, true) then col = T.bad; icon = "❌"
 elseif string.find(lm, "salv", 1, true) or string.find(lm, "gravad", 1, true) or string.find(lm, "pronto", 1, true)
-or string.find(lm, "aprendid", 1, true) or string.find(lm, "obtido", 1, true) then col = T.on end
+or string.find(lm, "aprendid", 1, true) or string.find(lm, "obtido", 1, true) then col = T.on; icon = "✅"
+elseif string.find(lm, "aviso", 1, true) or string.find(lm, "cuidado", 1, true) then col = Color3.fromRGB(255,200,50); icon = "⚠️" end
+t.Text = icon .. " " .. msg
 mk("UIStroke", { Color = col, Thickness = 1.5, Transparency = 0.2 }, t)
 task.spawn(function()
 task.wait(3.5)
@@ -3963,7 +4686,9 @@ conns[#conns + 1] = RS.Heartbeat:Connect(function(dt)
 fAcc += dt; fN += 1
 if fAcc >= 0.5 then
 Core.fps = fN / fAcc
-fpsLbl.Text = math.floor(fN / fAcc + 0.5) .. " fps"
+local fv = math.floor(fN / fAcc + 0.5)
+fpsLbl.Text = fv .. " fps"
+fpsLbl.TextColor3 = fv >= 50 and Color3.fromRGB(80,220,120) or fv >= 30 and Color3.fromRGB(255,200,50) or Color3.fromRGB(255,70,70)
 fAcc, fN = 0, 0
 dot.BackgroundColor3 = stealthPaused and T.bad or T.on
 local slow = Core.fps < 25
@@ -3975,7 +4700,7 @@ end
 end)
 end
 statusLabel = mk("TextLabel", { Size = UDim2.new(1, -84, 0, 22), Position = UDim2.new(0, 8, 1, -26),
-BackgroundTransparency = 1, Text = "RightShift: mostrar/ocultar  |  atalhos nos botoes", TextColor3 = T.muted, Font = Enum.Font.Gotham,
+BackgroundTransparency = 1, Text = "⌨️ RightShift: mostrar/ocultar  |  atalhos nos botoes", TextColor3 = T.muted, Font = Enum.Font.Gotham,
 TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, main)
 do
 local banner = mk("Frame", { Size = UDim2.new(1, -16, 0, 66), Position = UDim2.new(0, 8, 1, -98), BackgroundColor3 = T.panel,
@@ -4015,6 +4740,7 @@ banner.Visible = true; setOpen(true)
 end
 end
 local TABS = { "Inicio", "Combate", "Guiado", "Bosses", "Farm", "Genes", "Mover", "Seguro", "Visual", "Teleport", "Legado", "Jobs", "Debug" }
+local TAB_ICON = { Inicio="🏠", Combate="⚔️", Guiado="🎯", Bosses="👹", Farm="🌾", Genes="🧬", Mover="🏃", Seguro="🛡️", Visual="👁️", Teleport="📍", Legado="⏳", Jobs="💼", Debug="🔧" }
 local tabOf = { kill = "Combate", autojutsu = "Combate", stealth = "Combate", legacy = "Legado", retreat = "Combate", vacuum = "Farm", esp_item = "Visual", esp_eyes = "Visual", antifall = "Mover", macro = "Farm", pvp = "Combate", boss = "Combate",
 farm_wood = "Farm", farm_stone = "Farm", farm_bone = "Farm", farm_rope = "Farm", farm_cloth = "Farm",
 bosswatch = "Bosses", eyes = "Farm", eyelevel = "Farm", genes = "Genes", eyewatch = "Farm", guide = "Guiado",
@@ -4024,10 +4750,15 @@ Z.tabBar = mk("Frame", { Size = UDim2.new(1, -16, 0, 58), Position = UDim2.fromO
 mk("UIGridLayout", { CellSize = UDim2.new(1 / 7, -4, 0, 27), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, Z.tabBar)
 local pages, tabBtns = {}, {}
 for _, name in ipairs(TABS) do
-local b = mk("TextButton", { Size = UDim2.new(1 / 7, -4, 0, 27), BackgroundColor3 = T.panel, Text = name, TextScaled = true,
+local icon = TAB_ICON[name] or ""
+local b = mk("TextButton", { Size = UDim2.new(1 / 7, -4, 0, 27), BackgroundColor3 = T.panel, Text = icon .. " " .. name, TextScaled = true,
 TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0, AutoButtonColor = false }, Z.tabBar)
 round(b, 7)
 mk("UITextSizeConstraint", { MaxTextSize = 12, MinTextSize = 7 }, b)
+local uline = A(mk("Frame", { Size = UDim2.new(0.6, 0, 0, 2), Position = UDim2.new(0.2, 0, 1, -2),
+BackgroundColor3 = T.accent, BackgroundTransparency = 1, BorderSizePixel = 0 }, b), "BackgroundColor3")
+round(uline, 1)
+b:SetAttribute("_uline", "")
 tabBtns[name] = b
 local pg = mk("ScrollingFrame", { Size = UDim2.new(1, -16, 1, -168), Position = UDim2.fromOffset(8, 136),
 BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(),
@@ -4044,7 +4775,7 @@ e.row.Visible = not hide and ((searchQ == "") or (string.find(e.text, searchQ, 1
 end
 end
 local searchBox = mk("TextBox", { Size = UDim2.new(1, -16, 0, 24), Position = UDim2.fromOffset(8, 106), BackgroundColor3 = T.panel,
-TextColor3 = T.text, PlaceholderText = "buscar funcao...", PlaceholderColor3 = T.muted, Font = Enum.Font.Gotham,
+TextColor3 = T.text, PlaceholderText = "🔍 buscar funcao...", PlaceholderColor3 = T.muted, Font = Enum.Font.Gotham,
 TextSize = 12, ClearTextOnFocus = false, Text = "", BorderSizePixel = 0, TextXAlignment = Enum.TextXAlignment.Left }, main)
 round(searchBox, 6)
 mk("UIPadding", { PaddingLeft = UDim.new(0, 8) }, searchBox)
@@ -4054,18 +4785,23 @@ curTab = name
 for n, pg in pairs(pages) do pg.Visible = (n == name) end
 if name == "Teleport" and refreshV then pcall(Spawn.watch); pcall(refreshV, true) end
 for n, b in pairs(tabBtns) do
-b.BackgroundColor3 = (n == name) and T.accent or T.panel
-b.TextColor3 = (n == name) and T.bg or T.muted
+	local sel = (n == name)
+	TweenService:Create(b, TweenInfo.new(0.2), { BackgroundColor3 = sel and T.accent or T.panel, TextColor3 = sel and T.bg or T.muted }):Play()
+	for _, ch in ipairs(b:GetChildren()) do
+		if ch:IsA("Frame") and ch.Size.Y.Offset == 2 then
+			TweenService:Create(ch, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0 or 1 }):Play()
+		end
+	end
 end
 end
 for name, b in pairs(tabBtns) do b.MouseButton1Click:Connect(function() Z.setTab(name) end) end
 local function addHeader(page, text)
-local h = mk("Frame", { Size = UDim2.new(1, -6, 0, 22), BackgroundTransparency = 1 }, page)
-local bar = A(mk("Frame", { Size = UDim2.fromOffset(3, 12), Position = UDim2.fromOffset(2, 5), BackgroundColor3 = T.accent,
+local h = mk("Frame", { Size = UDim2.new(1, -6, 0, 26), BackgroundTransparency = 1 }, page)
+local bar = A(mk("Frame", { Size = UDim2.fromOffset(4, 16), Position = UDim2.fromOffset(2, 5), BackgroundColor3 = T.accent,
 BorderSizePixel = 0 }, h), "BackgroundColor3")
 round(bar, 2)
-mk("TextLabel", { Size = UDim2.new(1, -12, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1,
-Text = string.upper(text), TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 11,
+mk("TextLabel", { Size = UDim2.new(1, -16, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1,
+Text = string.upper(text), TextColor3 = T.accent, Font = Enum.Font.GothamBold, TextSize = 12,
 TextXAlignment = Enum.TextXAlignment.Left }, h)
 end
 Z.strokeOf = {}
@@ -4107,6 +4843,7 @@ local function paintSwitch(sw, knob, on)
 local ti = TweenInfo.new(0.15)
 TweenService:Create(sw, ti, { BackgroundColor3 = on and T.on or T.off }):Play()
 TweenService:Create(knob, ti, { Position = on and UDim2.fromOffset(22, 2) or UDim2.fromOffset(2, 2) }):Play()
+TweenService:Create(knob, ti, { BackgroundColor3 = on and T.accent or Color3.new(1,1,1) }):Play()
 if Z.strokeOf[sw] then TweenService:Create(Z.strokeOf[sw], ti, { Transparency = on and 0.45 or 1 }):Play() end
 if Z.barOf[sw] then TweenService:Create(Z.barOf[sw], ti, { BackgroundTransparency = on and 0 or 1 }):Play() end
 end
@@ -4131,7 +4868,7 @@ local n = 0
 for _, f in ipairs(features) do if f.on then n += 1 end end
 local per = {}
 for _, f in ipairs(features) do if f.on and tabOf[f.id] then per[tabOf[f.id]] = (per[tabOf[f.id]] or 0) + 1 end end
-for name, b in pairs(tabBtns) do b.Text = name .. (per[name] and (" " .. per[name]) or "") end
+for name, b in pairs(tabBtns) do b.Text = (TAB_ICON[name] or "") .. " " .. name .. (per[name] and (" " .. per[name]) or "") end
 Z.counter.Text = n .. " on"
 Z.counter.TextColor3 = n > 0 and T.on or T.muted
 end
@@ -4188,6 +4925,7 @@ round(fill, 3)
 local knob = mk("Frame", { Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
 Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, track)
 round(knob, 7)
+A(mk("UIStroke", { Color = T.accent, Thickness = 1.5, Transparency = 0.5 }, knob), "Color")
 local function show()
 local v = get()
 local a = math.clamp((v - min) / (max - min), 0, 1)
@@ -4288,8 +5026,8 @@ task.spawn(function()
 local r = Genes.read()
 if r then
 local m = string.format("gene: %s  [fonte: %s]%s", r.blob, r.src, Genes.isRare(r) and "  <- RARO" or "")
-note(m); print("[NC genes] " .. m)
-if r.f then for k, v in pairs(r.f.vals) do print("[NC genes]   " .. k .. " = " .. tostring(v)) end end
+note(m)
+if r.f then for k, v in pairs(r.f.vals) do note(k .. " = " .. tostring(v)) end end
 else note("nao consegui ler o gene (abra o painel Eu e tente de novo)") end
 end)
 end)
@@ -4305,7 +5043,7 @@ for k, v in pairs(Genes.seen or {}) do arr[#arr + 1] = { k, v } end
 table.sort(arr, function(a, b) return a[2] > b[2] end)
 for _, e in ipairs(arr) do lines[#lines + 1] = e[2] .. "x  " .. e[1] end
 local txt = table.concat(lines, "\n")
-print("[NC genes]\n" .. txt)
+note(txt)
 if setclipboard then pcall(setclipboard, txt) end
 note("historico de genes: " .. #arr .. " tipos (console/clipboard)")
 end)
@@ -4317,7 +5055,7 @@ return
 end
 local out = {}
 for i, it in ipairs(sc.items) do out[#out + 1] = i .. "=" .. it.name .. " (" .. tostring(it.kage or "?") .. ", " .. tostring(it.pop) .. (it.sel and ", selecionada" or "") .. ")" end
-note(table.concat(out, " | ")); print("[NC vilas] " .. table.concat(out, " | "))
+note(table.concat(out, " | "))
 end)
 addButton(pages.Genes, "Escolher vila agora (tela aberta)", function()
 local sc = Spawn.scan()
@@ -4336,6 +5074,29 @@ Genes.kill(); note("morte pedida (metodo " .. tostring(Genes.method or 1) .. ")"
 end)
 end
 addHeader(pages.Farm, "Recursos / itens / olhos"); togglesFor("Farm")
+function Z.keep(page)
+local ch = page:GetChildren()
+local last = ch[#ch]
+if last and last.Name == "ADV" then last.Name = "KEEP" end
+end
+addHeader(pages.Farm, "Quantidade do farm (0 = sem limite; o que voce pedir vira fila: madeira, pedra, osso)")
+addSlider(pages.Farm, "Madeira: quantos bastoes pegar", 0, 200, function() return CFG.FarmWood end, function(v) CFG.FarmWood = v end); Z.keep(pages.Farm)
+addSlider(pages.Farm, "Pedra: quantas pedras pequenas pegar", 0, 200, function() return CFG.FarmStone end, function(v) CFG.FarmStone = v end); Z.keep(pages.Farm)
+addSlider(pages.Farm, "Osso: quantas vacas matar", 0, 200, function() return CFG.FarmBone end, function(v) CFG.FarmBone = v end); Z.keep(pages.Farm)
+addSlider(pages.Farm, "Espera depois de cada alvo (s)", 1, 15, function() return CFG.FarmWait end, function(v) CFG.FarmWait = v end); Z.keep(pages.Farm)
+addButton(pages.Farm, "Gravar lugar de trocar de trabalho (fique em cima dele)", function()
+local r = root()
+if not r then note("sem personagem"); return end
+CFG.JobStationPos = { x = r.Position.X, y = r.Position.Y, z = r.Position.Z }
+note("lugar de trocar de trabalho gravado (use Salvar config p/ manter)")
+end); Z.keep(pages.Farm)
+addInput(pages.Farm, "Nomes da arvore no mapa (virgula)", function() return listText(CFG.NodeWood) end, function(t) CFG.NodeWood = csv(t) end)
+addInput(pages.Farm, "Nomes da pedra no mapa (virgula)", function() return listText(CFG.NodeStone) end, function(t) CFG.NodeStone = csv(t) end)
+addInput(pages.Farm, "Nomes do bastao (virgula)", function() return listText(CFG.DropStick) end, function(t) CFG.DropStick = csv(t) end)
+addInput(pages.Farm, "Nomes da pedra pequena (virgula)", function() return listText(CFG.DropRock) end, function(t) CFG.DropRock = csv(t) end)
+addInput(pages.Farm, "Nomes do osso (virgula)", function() return listText(CFG.DropBone) end, function(t) CFG.DropBone = csv(t) end)
+addInput(pages.Farm, "Nomes da vaca (virgula)", function() return listText(CFG.CowNames) end, function(t) CFG.CowNames = csv(t) end)
+addInput(pages.Farm, "Nomes do trabalho cacador (virgula)", function() return listText(CFG.HunterWords) end, function(t) CFG.HunterWords = csv(t) end)
 addButton(pages.Farm, "Gravar acao (faca 1x em 6s)", function() Z.learnMacro(6); refreshUI() end)
 addSlider(pages.Farm, "Intervalo da acao (x0.1s)", 2, 100, function() return CFG.MacroInterval * 10 end,
 function(v) CFG.MacroInterval = v / 10; byId.macro.every = v / 10 end)
@@ -4372,7 +5133,7 @@ addSlider(pages.Visual, "Distancia max do ESP", 100, 5000, function() return CFG
 addHeader(pages.Visual, "ESP olhos")
 addSlider(pages.Visual, "Olhos: distancia max (0 = sem limite)", 0, 5000, function() return CFG.EyeEspDist end, function(v) CFG.EyeEspDist = v end)
 addSwitch(pages.Visual, "Contorno brilhante nos olhos raros", function() return CFG.EyeEspHL end, function(v) CFG.EyeEspHL = v end)
-addSwitch(pages.Visual, "Avisar quando aparecer olho raro", function() return CFG.EyeEspAlert end, function(v) CFG.EyeEspAlert = v end)
+addSwitch(pages.Visual, "Avisar quando aparecer olho raro", function() return CFG.EyeEspAlert end, function(v) CFG.EyeEspAlert = v end); Z.keep(pages.Visual)
 for _, k in ipairs({ { "rin", "Rinnegan" }, { "mke", "Mangekyo Eterno" }, { "mk", "Mangekyo" }, { "byak", "Byakugan" }, { "sh", "Sharingan (3 tomoes / sem numero)" }, { "madara", "Madara (boss)" } }) do
 addSwitch(pages.Visual, "Mostrar " .. k[2], function() return CFG.EyeKinds[k[1]] ~= false end, function(v) CFG.EyeKinds[k[1]] = v end)
 end
@@ -4387,8 +5148,35 @@ if k then out[#out + 1] = p.Name .. ": " .. Core.eyeLabel(k, n) .. " <- " .. tos
 end
 end
 note(#out == 0 and "nenhum jogador com tag de olho" or table.concat(out, " | "))
-if #out > 0 then print("[DOOM] tags de olho: " .. table.concat(out, "\n")) end
+-- eye tags log removed
 end)
+function Z.eyeText(e, parts)
+local L = {}
+L[1] = #parts == 0 and "nenhum olho no mapa agora" or (table.concat(parts, ", ") .. (e.nearest and (" | mais perto: " .. e.nearest) or ""))
+if e.players and #e.players > 0 then L[#L + 1] = "JOGADORES: " .. table.concat(e.players, "; ") end
+if e.drops and #e.drops > 0 then L[#L + 1] = "NO CHAO: " .. table.concat(e.drops, "; ") end
+local t = table.concat(L, " || ")
+-- eye list log removed
+return t
+end
+addButton(pages.Visual, "Ligar/desligar olhos + bosses (ESP e avisos)", function() Z.eyeBossPreset() end); Z.keep(pages.Visual)
+addButton(pages.Visual, "Ir ao olho mais valioso (jogador ou chao)", function()
+local e = Core.eyeSum
+local t = e and e.items and e.items[1]
+if t and t.part and t.part.Parent then tpTo(t.part.CFrame * CFrame.new(0, 3, 6)); note("indo: " .. t.text) else note("nenhum olho no mapa (ligue o ESP olhos)") end
+end); Z.keep(pages.Visual)
+addHeader(pages.Visual, "Olhos agora (toque para ir ate ele)")
+Z.eyeList = addList(pages.Visual)
+function Z.eyeListFill(items)
+if not (Z.eyeList and Z.eyeList.Parent and pages.Visual.Visible) then return end
+local en = {}
+for i = 1, math.min(#items, 12) do
+local it = items[i]
+en[#en + 1] = { text = it.text, cb = function() if it.part.Parent then tpTo(it.part.CFrame * CFrame.new(0, 3, 6)) else note("olho sumiu") end end }
+end
+if #en == 0 then en[1] = { text = "nenhum olho no mapa agora", cb = function() end } end
+fillList(Z.eyeList, en)
+end
 addButton(pages.Visual, "Resumo dos olhos no mapa", function()
 local e = Core.eyeSum
 if not e then note("ligue o ESP olhos primeiro"); return end
@@ -4396,7 +5184,7 @@ local names = { rin = "Rinnegan", mke = "Mang. Eterno", mk = "Mangekyo", byak = 
 local parts = {}
 for k, n in pairs(e.counts) do parts[#parts + 1] = (names[k] or k) .. " x" .. n end
 table.sort(parts)
-note(#parts == 0 and "nenhum olho no mapa agora" or (table.concat(parts, ", ") .. (e.nearest and (" | mais perto: " .. e.nearest) or "")))
+note(Z.eyeText(e, parts))
 end)
 addHeader(pages.Teleport, "Vilas")
 do
@@ -4549,6 +5337,10 @@ addHeader(pages.Legado, "Esconder e esperar a idade alvo"); togglesFor("Legado")
 addInput(pages.Legado, "Metas: itens que voce quer ter (ex.: rinnegan, samehada)", function() return listText(CFG.Goals) end,
 function(t) CFG.Goals = csv(t); refreshUI() end)
 addSlider(pages.Legado, "Idade alvo (anos)", 20, 200, function() return CFG.TargetAge end, function(v) CFG.TargetAge = v end)
+addSwitch(pages.Legado, "Na idade alvo: ir ao ponto mais longe de players e fugir se chegarem perto", function() return CFG.LegacyAway end, function(v) CFG.LegacyAway = v end)
+addSwitch(pages.Bosses, "Boss: 1 teleporte e flutuar acima dele atacando", function() return CFG.BossHover end, function(v) CFG.BossHover = v; if not v then Z.hoverStop() end end)
+addSlider(pages.Bosses, "Altura acima do boss (studs)", 4, 40, function() return CFG.HoverH end, function(v) CFG.HoverH = v end)
+addSlider(pages.Legado, "Fugir quando player chegar a (studs)", 30, 300, function() return CFG.AwayDist end, function(v) CFG.AwayDist = v end)
 addSlider(pages.Legado, "Profundidade (studs)", 20, 200, function() return CFG.HideDepth end, function(v) CFG.HideDepth = v end)
 addHeader(pages.Legado, "Salvar personagem (so com a sua autorizacao)")
 addButton(pages.Legado, "Gravar acao de salvar (faca 1x em 6s)", function() Z.learnSave(6) end)
@@ -4609,7 +5401,7 @@ local L = {
 .. " toque=" .. tostring(game:GetService("UserInputService").TouchEnabled) .. " teclado=" .. tostring(game:GetService("UserInputService").KeyboardEnabled),
 }
 local txt = table.concat(L, "\n")
-print("[NC diagnostico]\n" .. txt)
+-- diagnostico log removed
 if setclipboard then pcall(setclipboard, txt) end
 note("Diagnostico no console/clipboard")
 end
@@ -4629,23 +5421,46 @@ paintSwitch(sw, knob, byId.esp_npc.on)
 Core.ui2 = Core.ui2 or {}
 Core.ui2[#Core.ui2 + 1] = { sw = sw, knob = knob, get = function() return byId.esp_npc.on end }
 end
-addSwitch(pages.Bosses, "Avisar quando um boss aparecer", function() return CFG.BossAlert end, function(v) CFG.BossAlert = v end)
+addSwitch(pages.Bosses, "Avisar quando um boss aparecer", function() return CFG.BossAlert end, function(v) CFG.BossAlert = v end); Z.keep(pages.Bosses)
 addSwitch(pages.Bosses, "Achar boss de nome desconhecido (vida alta)", function() return CFG.BossHeur end, function(v) CFG.BossHeur = v; Z.Boss.cache = setmetatable({}, { __mode = "k" }) end)
 addSlider(pages.Bosses, "Vida minima p/ boss desconhecido", 200, 20000, function() return CFG.BossMinHP end, function(v) CFG.BossMinHP = v; Z.Boss.cache = setmetatable({}, { __mode = "k" }) end)
 local blist
-addButton(pages.Bosses, "Atualizar lista de bosses agora", function()
+function Z.bossRefresh(quiet)
+if not blist then return end
 local arr, entries, cnt = Z.Boss.scan(), {}, {}
+local me = root()
 for _, b in ipairs(arr) do
 cnt[b.label] = (cnt[b.label] or 0) + 1
-entries[#entries + 1] = { text = b.label .. (b.name ~= b.label and (" (" .. b.name .. ")") or "") .. "  " .. b.hp .. "/" .. b.max .. "  " .. b.dist .. "m",
-cb = function() local rt = root(b.m); if rt then tpTo(rt.CFrame * CFrame.new(0, 3, 14)) else note("boss sumiu") end end,
+local rt = root(b.m)
+local where = rt and string.format("%dm %s (%d, %d, %d)", b.dist, me and Z.dirText(me, rt.Position) or "", rt.Position.X, rt.Position.Y, rt.Position.Z) or (b.dist .. "m")
+entries[#entries + 1] = { text = "SPAWNADO: " .. b.label .. (b.name ~= b.label and (" (" .. b.name .. ")") or "") .. "  " .. b.hp .. "/" .. b.max .. "  " .. where,
+cb = function() local r2 = root(b.m); if r2 then tpTo(r2.CFrame * CFrame.new(0, 3, 14)) else note("boss sumiu") end end,
 text2 = "Atacar", cb2 = function() if b.m.Parent then attack(b.m) end end }
 end
-fillList(blist, entries)
 local names = {}
-for _, d in ipairs(Z.BossDefs) do names[#names + 1] = d.label .. " x" .. (cnt[d.label] or 0) end
-note(#arr == 0 and ("nenhum boss agora | " .. table.concat(names, ", ")) or (#arr .. " boss(es) | " .. table.concat(names, ", ")))
-end)
+for _, d in ipairs(Z.BossDefs) do
+if not cnt[d.label] then entries[#entries + 1] = { text = d.label .. ": nao spawnado", cb = function() end } end
+names[#names + 1] = d.label .. " x" .. (cnt[d.label] or 0)
+end
+fillList(blist, entries)
+if not quiet then note(#arr == 0 and ("nenhum boss agora | " .. table.concat(names, ", ")) or (#arr .. " boss(es) | " .. table.concat(names, ", "))) end
+end
+function Z.eyeBossPreset()
+local ids = { "esp_eyes", "esp_npc", "bosswatch" }
+local all = true
+for _, id in ipairs(ids) do if not byId[id].on then all = false end end
+CFG.EyeEspAlert = true; CFG.BossAlert = true
+for _, id in ipairs(ids) do setFeature(byId[id], not all) end
+pcall(refreshUI)
+note(all and "olhos + bosses: desligado" or "olhos + bosses: ligado (ESP e avisos)")
+end
+addButton(pages.Bosses, "Ligar/desligar olhos + bosses (ESP e avisos)", function() Z.eyeBossPreset() end); Z.keep(pages.Bosses)
+addButton(pages.Bosses, "Ir ao boss mais perto", function()
+local b = Z.Boss.scan()[1]
+local rt = b and root(b.m)
+if rt then tpTo(rt.CFrame * CFrame.new(0, 3, 14)); note("indo: " .. b.label) else note("nenhum boss spawnado agora") end
+end); Z.keep(pages.Bosses)
+addButton(pages.Bosses, "Atualizar lista de bosses agora", function() Z.bossRefresh(false) end); Z.keep(pages.Bosses)
 blist = addList(pages.Bosses)
 addHeader(pages.Bosses, "Como identifica")
 mk("TextLabel", { Size = UDim2.new(1, -6, 0, 64), BackgroundColor3 = T.item, BorderSizePixel = 0, TextWrapped = true,
@@ -4762,13 +5577,14 @@ L[#L + 1] = string.format("%-13s passos/s=%.1f media=%.1fms max=%.1fms", e[1], p
 end
 return table.concat(L, "\n")
 end
-function Core.show(txt) box.Text = txt; print("[NC debug]\n" .. txt) end
+function Core.show(txt) box.Text = txt end
 function Core.export()
 local txt = table.concat({ "== MODULOS ==", Core.modules(), "== ERROS ==", Core.errors(), "== CONFLITOS ==", Core.conflicts(),
 "== DESEMPENHO ==", Core.perfText(), "== HISTORICO ==", Core.history() }, "\n")
 local where = {}
 if setclipboard and pcall(setclipboard, txt) then where[#where + 1] = "area de transferencia" end
-if writefile and pcall(writefile, "NinjaCiv_log.txt", txt) then where[#where + 1] = "NinjaCiv_log.txt" end
+local _logFile = "rc_" .. tostring(game.PlaceId) .. "_l.txt"
+if writefile and pcall(writefile, _logFile, txt) then where[#where + 1] = _logFile end
 Core.show(txt)
 note("logs exportados: " .. (#where > 0 and table.concat(where, " + ") or "so no console (executor sem clipboard/arquivo)"))
 end
@@ -4786,7 +5602,7 @@ addSwitch(pages.Debug, "Aceitar nomes aproximados se nada casar", function() ret
 addButton(pages.Debug, "Dump (remotes/atributos/GUI)", dump)
 addButton(pages.Debug, "Listar players com olho raro agora", function()
 local l = byId.eyewatch.scan()
-for _, t in ipairs(l) do print(string.format("[NC olho] %s rank %d via '%s' a %.0f studs", t.p.Name, t.rank, tostring(t.name), t.dist)) end
+-- eye rank log removed
 note(#l .. " player(s) com Rinnegan/Mangekyo (console tem detalhes)")
 end)
 addButton(pages.Debug, "Analisar nomes do mapa (melhor combinacao)", function() Z.analyzeNames(false) end)
@@ -4861,9 +5677,10 @@ local function feat(id, text)
 local f = byId[id]
 if f then quick(text, function() return f.on end, function() setFeature(f, not f.on) end, DESC[id]) end
 end
-local card = mk("TextLabel", { Size = UDim2.new(1, -6, 0, 52), BackgroundColor3 = T.panel, BorderSizePixel = 0, TextWrapped = true,
+local card = mk("TextLabel", { Size = UDim2.new(1, -6, 0, 58), BackgroundColor3 = T.panel, BorderSizePixel = 0, TextWrapped = true,
 TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, TextColor3 = T.text,
-Font = Enum.Font.GothamMedium, TextSize = 12, Text = "  carregando estado..." }, pg)
+Font = Enum.Font.GothamMedium, TextSize = 12, Text = "  ⏳ carregando estado..." }, pg)
+mk("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }, card)
 round(card, 8)
 A(mk("UIStroke", { Color = T.accent, Thickness = 1, Transparency = 0.5 }, card), "Color")
 local acc = 0
@@ -4876,18 +5693,18 @@ for _, f in ipairs(features) do if f.on then n += 1; if #nm < 3 then nm[#nm + 1]
 local eyes = Core.eyeSum and Core.eyeSum.nearest
 local aim = CFG.AimOn and (Guide.t and Guide.t.Name or "sem alvo") or "desligado"
 local cw = Z.WHY.combate
-card.Text = string.format("  FPS %.0f   |   %d funcao(oes) ligada(s)\n  Aimbot: %s   |   Olho mais perto: %s\n  Combate: %s", Core.fps or 0, n, aim, eyes or "-",
-cw and (os.clock() - cw.at < 8) and cw.txt or "-")
+card.Text = string.format("🖥️ FPS %.0f   |   ⚡ %d ativo(s)\n🎯 Aimbot: %s   |   👁️ Olho: %s\n⚔️ %s", Core.fps or 0, n, aim, eyes or "-",
+cw and (os.clock() - cw.at < 8) and cw.txt or "nenhum combate")
 end)
-local stop = addButton(pg, "PARAR TUDO (desliga tudo na hora)", panic)
-stop.BackgroundColor3 = Color3.fromRGB(70, 18, 22); stop.TextColor3 = Color3.fromRGB(255, 190, 190)
+local stop = addButton(pg, "🛑 PARAR TUDO (desliga tudo na hora)", panic)
+stop.BackgroundColor3 = Color3.fromRGB(70, 18, 22); stop.TextColor3 = Color3.fromRGB(255, 190, 190); stop.TextSize = 14; stop.Font = Enum.Font.GothamBold
 local whyBox = mk("TextLabel", { Size = UDim2.new(1, -6, 0, 120), BackgroundColor3 = T.item, BorderSizePixel = 0, TextWrapped = true, Visible = false,
 TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = T.muted, Font = Enum.Font.Gotham, TextSize = 11, Text = "" }, pg)
 round(whyBox, 8)
-addButton(pg, "Por que nada acontece? (diagnostico rapido)", function()
+addButton(pg, "❓ Por que nada acontece? (diagnostico rapido)", function()
 local t = Z.whyText()
 whyBox.Text = t; whyBox.Visible = true
-print("[NC por que]\n" .. t)
+-- why log removed
 pcall(function() if setclipboard then setclipboard(t) end end)
 end)
 addSwitch(pg, "Mostrar opcoes avancadas (sliders, campos, Jobs, Debug)", function() return CFG.Advanced == true end, function(v) Z.setAdvanced(v) end)
@@ -4899,15 +5716,15 @@ for _, id in ipairs(ids) do if byId[id] then setFeature(byId[id], true) end end
 pcall(refreshUI); note("perfil: " .. name)
 end)
 end
-profile("Observador (so ESP, nada ataca)", { "esp", "esp_eyes", "esp_item" })
-profile("Cacador de olhos (ESP + pegar olhos)", { "esp_eyes", "eyes" })
-profile("Combate (kill + ESP)", { "kill", "esp" })
+profile("👁️ Observador (so ESP, nada ataca)", { "esp", "esp_eyes", "esp_item" })
+profile("💎 Cacador de olhos (ESP + pegar olhos)", { "esp_eyes", "eyes" })
+profile("⚔️ Combate (kill + ESP)", { "kill", "esp" })
 addHeader(pg, "Mais usados")
-feat("kill", "Auto kill")
-feat("esp_eyes", "ESP olhos")
-feat("esp", "ESP jogadores")
-feat("eyes", "Auto pegar olhos caidos")
-feat("fly", "Voar")
+feat("kill", "⚔️ Auto kill")
+feat("esp_eyes", "👁️ ESP olhos")
+feat("esp", "👥 ESP jogadores")
+feat("eyes", "💎 Auto pegar olhos caidos")
+feat("fly", "🕊️ Voar")
 quick("Aimbot (mira no jogador da aba Guiado)", function() return CFG.AimOn end, function(v)
 CFG.AimOn = v
 if v then
@@ -4923,7 +5740,7 @@ local names = { rin = "Rinnegan", mke = "Mang. Eterno", mk = "Mangekyo", byak = 
 local parts = {}
 for k, n in pairs(e.counts) do parts[#parts + 1] = (names[k] or k) .. " x" .. n end
 table.sort(parts)
-note(#parts == 0 and "nenhum olho no mapa agora" or (table.concat(parts, ", ") .. (e.nearest and (" | mais perto: " .. e.nearest) or "")))
+note(Z.eyeText(e, parts))
 end)
 addButton(pg, "O que esta ligado agora?", function()
 local on = {}
@@ -4944,7 +5761,7 @@ Z.headBtn("X", -34, T.bad, Z.unload)
 Z.headBtn("\226\150\160", -94, Color3.fromRGB(190, 30, 30), panic)
 Z.headBtn("-", -64, T.off, function() setOpen(false) end)
 Z.advPages = {}
-for _, n in ipairs({ "Combate", "Guiado", "Farm", "Mover", "Seguro", "Visual", "Legado" }) do if pages[n] then Z.advPages[pages[n]] = true end end
+for _, n in ipairs({ "Combate", "Guiado", "Farm", "Mover", "Seguro", "Visual", "Legado", "Bosses" }) do if pages[n] then Z.advPages[pages[n]] = true end end
 function Z.setAdvanced(on)
 CFG.Advanced = on
 for pgf in pairs(Z.advPages) do
@@ -4969,11 +5786,11 @@ end)
 note("Pronto. Nada liga sozinho. Botao vermelho X = PARAR TUDO.")
 end, function(e) return (debug and debug.traceback) and debug.traceback(tostring(e), 2) or tostring(e) end)
 if __doomOk then
-pcall(function() doomSplashFrame:FindFirstChildOfClass("TextBox").Text = "DOOM V2 carregado" end)
+pcall(function() doomSplashFrame:FindFirstChildOfClass("TextBox").Text = "✅ DOOM V2 pronto!" end)
 task.delay(2.5, function() pcall(function() doomSplash:Destroy() end) end)
 else
 local msg = "DOOM V2 ERRO (me mande este texto):\n" .. tostring(__doomErr)
-warn(msg); print(msg)
+-- startup log removed
 pcall(function() if setclipboard then setclipboard(msg) end end)
 pcall(function()
 local f, t = doomLabel(doomSplash, msg .. "\n\n(copiado p/ a area de transferencia se o executor deixar)", Color3.fromRGB(240, 80, 80), 40, 260)
