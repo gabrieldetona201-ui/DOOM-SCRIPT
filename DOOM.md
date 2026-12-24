@@ -5694,31 +5694,34 @@ if not (r and t) then note("player sem personagem"); return end
 local dest = t.CFrame * CFrame.new((math.random()-0.5)*2, 0, 3 + math.random()*2)
 local dist0 = (r.Position - dest.Position).Magnitude
 Spawn.back = r.CFrame
-local spd = math.max(CFG.TPSpeed or 150, 80)
-if dist0 > 60 then
--- sobe
-local upCf = CFrame.new(r.Position + Vector3.new(0, 25 + math.random()*10, 0))
-local tw0 = TweenService:Create(r, TweenInfo.new(0.35 + math.random()*0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = upCf })
+-- usa velocidade limitada a 45 studs/s (walkspeed normal = 16, correndo ~32-48)
+local spd = math.clamp(CFG.TPSpeed or 45, 30, 50)
+if dist0 > 200 then
+-- muito longe: tween lento em 2 fases (sobe + voa rente ao chao)
+local upH = 8 + math.random()*4
+local upCf = CFrame.new(r.Position + Vector3.new(0, upH, 0))
+local tw0 = TweenService:Create(r, TweenInfo.new(0.5 + math.random()*0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = upCf })
 tw0:Play(); tw0.Completed:Wait()
-task.wait(0.04 + math.random() * 0.04)
--- voa ate perto do player em altura
+task.wait(0.05 + math.random()*0.05)
 r = root(); t = root(p.Character)
 if not (r and t) then return end
-local aboveDest = CFrame.new(t.Position + Vector3.new((math.random()-0.5)*1, 25 + math.random()*10, (math.random()-0.5)*1))
-local flyDist = (r.Position - aboveDest.Position).Magnitude
-local tw1 = TweenService:Create(r, TweenInfo.new(math.max(flyDist / spd, 0.3), Enum.EasingStyle.Linear), { CFrame = aboveDest })
+local nearDest = t.CFrame * CFrame.new((math.random()-0.5)*3, upH, 8 + math.random()*4)
+local flyDist = (r.Position - nearDest.Position).Magnitude
+local tw1 = TweenService:Create(r, TweenInfo.new(math.max(flyDist / spd, 1.5) + math.random()*0.3, Enum.EasingStyle.Linear), { CFrame = nearDest })
 tw1:Play(); tw1.Completed:Wait()
-task.wait(0.04 + math.random() * 0.04)
--- desce atras do player
+task.wait(0.05 + math.random()*0.05)
+-- desce ate o player
 r = root(); t = root(p.Character)
 if not (r and t) then return end
 local finalDest = t.CFrame * CFrame.new((math.random()-0.5)*2, 0, 3 + math.random()*2)
-local tw2 = TweenService:Create(r, TweenInfo.new(0.4 + math.random()*0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = finalDest })
+local tw2 = TweenService:Create(r, TweenInfo.new(0.6 + math.random()*0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = finalDest })
 tw2:Play(); tw2.Completed:Wait()
-elseif dist0 > 10 then
+elseif dist0 > 14 then
+-- medio: usa tpTo (tween interno)
 pcall(tpTo, dest)
 else
-local h = hum(); if h then h:MoveTo(dest.Position) else r.CFrame = dest * CFrame.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6) end
+-- perto: caminhada natural
+local h = hum(); if h then h:MoveTo(dest.Position) end
 end
 note("teleportado ate " .. p.Name)
 end
