@@ -5462,19 +5462,60 @@ addButton(pages.Teleport, "Limpar vilas fixadas", function() pinVillage(true); l
 vlist = addList(pages.Teleport)
 end
 addHeader(pages.Teleport, "Players")
+local function tpToPlayer(p)
+local r = root(); local t = root(p.Character)
+if not (r and t) then note("player sem personagem"); return end
+local dest = t.CFrame * CFrame.new((math.random()-0.5)*2, 0, 3 + math.random()*2)
+local dist0 = (r.Position - dest.Position).Magnitude
+Spawn.back = r.CFrame
+local spd = math.max(CFG.TPSpeed or 150, 80)
+if dist0 > 60 then
+-- sobe
+local upCf = CFrame.new(r.Position + Vector3.new(0, 25 + math.random()*10, 0))
+local tw0 = TweenService:Create(r, TweenInfo.new(0.35 + math.random()*0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = upCf })
+tw0:Play(); tw0.Completed:Wait()
+task.wait(0.04 + math.random() * 0.04)
+-- voa ate perto do player em altura
+r = root(); t = root(p.Character)
+if not (r and t) then return end
+local aboveDest = CFrame.new(t.Position + Vector3.new((math.random()-0.5)*1, 25 + math.random()*10, (math.random()-0.5)*1))
+local flyDist = (r.Position - aboveDest.Position).Magnitude
+local tw1 = TweenService:Create(r, TweenInfo.new(math.max(flyDist / spd, 0.3), Enum.EasingStyle.Linear), { CFrame = aboveDest })
+tw1:Play(); tw1.Completed:Wait()
+task.wait(0.04 + math.random() * 0.04)
+-- desce atras do player
+r = root(); t = root(p.Character)
+if not (r and t) then return end
+local finalDest = t.CFrame * CFrame.new((math.random()-0.5)*2, 0, 3 + math.random()*2)
+local tw2 = TweenService:Create(r, TweenInfo.new(0.4 + math.random()*0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = finalDest })
+tw2:Play(); tw2.Completed:Wait()
+elseif dist0 > 10 then
+pcall(tpTo, dest)
+else
+r.CFrame = dest
+end
+note("teleportado ate " .. p.Name)
+end
 addButton(pages.Teleport, "Atualizar players", function()
 local entries = {}
+local me = root()
 for _, p in ipairs(Players:GetPlayers()) do
 if p ~= LP then
-entries[#entries + 1] = { text = "TP: " .. p.Name, cb = function()
-local r, t = root(), root(p.Character)
-if r and t then r.CFrame = t.CFrame * CFrame.new(0, 0, 3) else note("player sem personagem") end
+local dist = ""
+if me and root(p.Character) then dist = " (" .. math.floor((root(p.Character).Position - me.Position).Magnitude) .. "m)" end
+local ok2, oh = pcall(HUD.overhead, p)
+local info = (ok2 and oh and oh.village) and (" [" .. oh.village .. "]") or ""
+local ek, en = Core.playerEyeKind(p)
+local eyeInfo = ek and (" " .. (Core.EICON[ek] or "👁") .. Core.eyeLabel(ek, en)) or ""
+entries[#entries + 1] = { text = "TP: " .. p.Name .. info .. eyeInfo .. dist, cb = function()
+tpToPlayer(p)
 end, text2 = "Ver", cb2 = function()
 local cam, h = Workspace.CurrentCamera, hum(p.Character)
 if cam and h then cam.CameraSubject = h; note("vendo " .. p.Name) else note("player sem personagem") end
 end }
 end
 end
+if me then table.sort(entries, function(a, b) return a.text < b.text end) end
 fillList(Z.plist, entries)
 note(#entries .. " players")
 end)
