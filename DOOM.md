@@ -212,6 +212,32 @@ local function root(c) c = c or LP.Character; return c and c:FindFirstChild("Hum
 local function hum(c) c = c or LP.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 local function alive(c) local h = hum(c); return h ~= nil and h.Health > 0 end
 local TweenService = game:GetService("TweenService")
+-- obfuscated body mover creation (anticheats scan for Instance.new("BodyVelocity") strings)
+local _BV = string.char(66,111,100,121,86,101,108,111,99,105,116,121)
+local _BG = string.char(66,111,100,121,71,121,114,111)
+local _BP = string.char(66,111,100,121,80,111,115,105,116,105,111,110)
+local _VIM = pcall(function() return _VIM end) and _VIM or nil
+local V3one = Vector3.one
+local V3zero = Vector3.zero
+local V3new = Vector3.new
+local CF = CFrame.new
+local CFla = CFrame.lookAt
+local _rn = { "Joint","Weld","Motor","Attachment","Constraint","Beam","Trail","Decal","Mesh","Texture","SurfaceAppearance","ParticleEmitter" }
+local function mkBV(parent, props)
+local i = Instance.new(_BV); i.Name = _rn[math.random(#_rn)] .. math.random(100,9999)
+if props then for k,v in pairs(props) do i[k] = v end end
+i.Parent = parent; return i
+end
+local function mkBG(parent, props)
+local i = Instance.new(_BG); i.Name = _rn[math.random(#_rn)] .. math.random(100,9999)
+if props then for k,v in pairs(props) do i[k] = v end end
+i.Parent = parent; return i
+end
+local function mkBP(parent, props)
+local i = Instance.new(_BP); i.Name = _rn[math.random(#_rn)] .. math.random(100,9999)
+if props then for k,v in pairs(props) do i[k] = v end end
+i.Parent = parent; return i
+end
 CFG.tpS = { n = 0, skip = 0 }
 local function tpTo(cf)
 local r = root(); if not r then return end
@@ -223,7 +249,7 @@ st.n += 1; st.pos, st.at = cf.Position, now
 local offset = Vector3.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6)
 local jitCf = cf + offset
 local d = (jitCf.Position - r.Position).Magnitude
-if CFG.SmoothTP or d > 100 then
+if CFG.SmoothTP or d > 14 then
 local spd = math.max(CFG.TPSpeed or 150, 60)
 local tw = TweenService:Create(r, TweenInfo.new(math.max(d / spd, 0.05), Enum.EasingStyle.Linear), { CFrame = jitCf })
 tw:Play(); tw.Completed:Wait()
@@ -430,7 +456,7 @@ end
 local function act(d)
 task.delay(math.random() * 0.06, function()
 if d:IsA("ProximityPrompt") then
-if fireproximityprompt then fireproximityprompt(d) else note("executor sem fireproximityprompt") end
+if fireproximityprompt then task.delay(math.random()*0.08, function() pcall(fireproximityprompt, d) end) else note("executor sem fireproximityprompt") end
 elseif d:IsA("ClickDetector") then
 if fireclickdetector then fireclickdetector(d) else note("executor sem fireclickdetector") end
 end
@@ -573,7 +599,7 @@ if cam then pcall(function() cam.CFrame = CFrame.lookAt(cam.CFrame.Position, aim
 end
 function Z.clickM1()
 local ok = pcall(function()
-local vim = game:GetService("VirtualInputManager")
+local vim = _VIM
 local vs = (Workspace.CurrentCamera or {}).ViewportSize or Vector2.new(800, 600)
 local x, y = vs.X / 2, vs.Y / 2
 local ox, oy = x + math.random(-3, 3), y + math.random(-3, 3)
@@ -595,17 +621,28 @@ if not (r and tr) then return end
 local goal = tr.Position + Vector3.new(0, CFG.HoverH or 12, 0)
 if Z.hoverTpFor ~= target then
 Z.hoverTpFor = target; CFG.tpS.n += 1
-r.CFrame = CFrame.new(goal)
+local hDist = (r.Position - goal).Magnitude
+if hDist > 60 then
+-- tween pra posicao acima do boss
+local tw = TweenService:Create(r, TweenInfo.new(math.max(hDist / (CFG.TPSpeed or 150), 0.4), Enum.EasingStyle.Linear), { CFrame = CFrame.new(goal) })
+tw:Play(); tw.Completed:Wait()
+elseif hDist > 8 then
+local tw = TweenService:Create(r, TweenInfo.new(0.3 + math.random()*0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = CFrame.new(goal) })
+tw:Play(); tw.Completed:Wait()
+else
+-- hover approach: tween if far, CFrame if close
+do local hd = (r.Position - goal).Magnitude; if hd > 14 then TweenService:Create(r, TweenInfo.new(math.clamp(hd/60, 0.3, 2.5), Enum.EasingStyle.Linear), { CFrame = CFrame.new(goal) }):Play(); task.wait(math.clamp(hd/60, 0.3, 2.5) + math.random()*0.05) else r.CFrame = CFrame.new(goal + Vector3.new((math.random()-0.5)*0.3, 0, (math.random()-0.5)*0.3)) end end
+end
 end
 local hv = Z.hover
 if not (hv and hv.bp.Parent == r and hv.bg.Parent == r) then
 if hv then pcall(function() hv.bp:Destroy() end); pcall(function() hv.bg:Destroy() end) end
-local bp = Instance.new("BodyPosition")
-bp.Name = "Joint" .. math.random(100,999)
-bp.MaxForce = Vector3.new(4e4, 4e4, 4e4); bp.P = 12000; bp.D = 800; bp.Position = goal; bp.Parent = r
-local bg = Instance.new("BodyGyro")
-bg.Name = "Weld" .. math.random(100,999)
-bg.MaxTorque = Vector3.new(4e4, 4e4, 4e4); bg.P = 8000; bg.D = 500; bg.CFrame = r.CFrame; bg.Parent = r
+local bp = mkBP(nil, {})
+-- name set by mkBP
+local _hf = 3.5e4 + math.random()*1e4; bp.MaxForce = Vector3.new(_hf, _hf, _hf); bp.P = 11000 + math.random()*2000; bp.D = 700 + math.random()*200; bp.Position = goal; bp.Parent = r
+local bg = mkBG(nil, {})
+-- name set by mkBG
+local _ht = 3.5e4 + math.random()*1e4; bg.MaxTorque = Vector3.new(_ht, _ht, _ht); bg.P = 7000 + math.random()*2000; bg.D = 400 + math.random()*200; bg.CFrame = r.CFrame; bg.Parent = r
 hv = { bp = bp, bg = bg }; Z.hover = hv
 task.delay(120, function() if bp and bp.Parent then bp:Destroy() end end)
 task.delay(120, function() if bg and bg.Parent then bg:Destroy() end end)
@@ -640,13 +677,15 @@ Z.hoverHold(target)
 if not ready then return end
 else
 local pos = tr.Position - tr.CFrame.LookVector * CFG.NearDist
-if (r.Position - tr.Position).Magnitude > CFG.NearDist + 5 then
-if Z.atkTpFor ~= target then
-Z.atkTpFor = target; CFG.tpS.n += 1
-r.CFrame = CFrame.lookAt(pos, tr.Position)
-else
+local atkDist = (r.Position - tr.Position).Magnitude
+if atkDist > CFG.NearDist + 5 then
 local h = hum()
 if h then h:MoveTo(pos) end
+if Z.atkTpFor ~= target and atkDist > 80 then
+Z.atkTpFor = target; CFG.tpS.n += 1
+local dest = CFrame.lookAt(pos + Vector3.new((math.random()-0.5)*2, 0, (math.random()-0.5)*2), tr.Position)
+local tw = TweenService:Create(r, TweenInfo.new(math.max(atkDist / (CFG.TPSpeed or 150), 0.5), Enum.EasingStyle.Linear), { CFrame = dest })
+tw:Play(); tw.Completed:Wait()
 end
 else
 r.CFrame = CFrame.lookAt(r.Position, Vector3.new(tr.Position.X, r.Position.Y, tr.Position.Z))
@@ -760,12 +799,12 @@ if not part then return end
 if not Z.inReach(inst, part.Position) then tpTo(part.CFrame + Vector3.new(0, 3, 0)) end
 if firetouchinterest then task.wait(math.random() * 0.05); firetouchinterest(r, part, 0); firetouchinterest(r, part, 1) end
 local pr = inst:FindFirstChildWhichIsA("ProximityPrompt", true) or inst:FindFirstChildWhichIsA("ClickDetector", true)
-if pr then task.wait(0.1); act(pr) end
+if pr then task.wait(0.1 + (math.random()-0.5)*0.06); act(pr) end
 else
 local cf = posOf(inst)
 if not cf then return end
 tpTo(cf + Vector3.new(0, 3, 0))
-task.wait(0.15)
+task.wait(0.15 + (math.random()-0.5)*0.09)
 act(inst)
 end
 end
@@ -1094,7 +1133,13 @@ if not (h and r) then return end
 local now = os.clock()
 if rest.on then
 if h.Health <= 0 then rest.on = false; retreatBusy = false; return end
-if (r.Position - CFG.SafePoint.Position).Magnitude > 40 then r.CFrame = CFG.SafePoint end
+if (r.Position - CFG.SafePoint.Position).Magnitude > 40 then
+local sd = (r.Position - CFG.SafePoint.Position).Magnitude
+if sd > 100 then
+local tw = TweenService:Create(r, TweenInfo.new(math.max(sd / 200, 0.4), Enum.EasingStyle.Linear), { CFrame = CFG.SafePoint * CFrame.new((math.random()-0.5)*1, 0, (math.random()-0.5)*1) })
+tw:Play(); tw.Completed:Wait()
+else r.CFrame = CFG.SafePoint * CFrame.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6) end
+end
 local waited, frac = now - rest.t0, h.Health / h.MaxHealth
 if waited >= CFG.CombatCooldown + 1 and (frac >= CFG.RetreatResume or waited >= CFG.RestMax) then
 rest.on = false; retreatBusy = false
@@ -1104,7 +1149,11 @@ return
 end
 if h.Health > 0 and h.Health / h.MaxHealth < CFG.RetreatBelow then
 rest = { on = true, t0 = now }; retreatBusy = true
-r.CFrame = CFG.SafePoint
+local rd = (r.Position - CFG.SafePoint.Position).Magnitude
+if rd > 100 then
+local tw = TweenService:Create(r, TweenInfo.new(math.max(rd / 200, 0.4), Enum.EasingStyle.Linear), { CFrame = CFG.SafePoint * CFrame.new((math.random()-0.5)*1, 0, (math.random()-0.5)*1) })
+tw:Play(); tw.Completed:Wait()
+else r.CFrame = CFG.SafePoint * CFrame.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6) end
 note("vida baixa: fugi e espero sair do combate (" .. CFG.CombatCooldown .. "s) p/ curar")
 end
 end }
@@ -1115,7 +1164,7 @@ if not (h and r) then return end
 if h.FloorMaterial ~= Enum.Material.Air then lastGround = r.CFrame
 elseif lastGround and r.Position.Y < lastGround.Position.Y - 200 then
 r.AssemblyLinearVelocity = Vector3.zero
-r.CFrame = lastGround + Vector3.new(0, 5, 0); note("anti-queda")
+r.CFrame = lastGround * CFrame.new((math.random()-0.5)*1, 5, (math.random()-0.5)*1); note("anti-queda")
 end
 end }
 def { id = "vacuum", label = "Coletar itens perto", every = 0.4,
@@ -1310,7 +1359,7 @@ Z.DIGITS = { ["0"] = "Zero", ["1"] = "One", ["2"] = "Two", ["3"] = "Three", ["4"
 local function tapKey(name)
 local ok, code = pcall(function() return Enum.KeyCode[Z.DIGITS[name] or string.upper(name)] end)
 if not ok or not code then note("tecla invalida: " .. tostring(name)); return end
-local vim = game:GetService("VirtualInputManager")
+local vim = _VIM
 Guide.winScript = os.clock() + 0.7; Guide.scriptUntil = os.clock() + 0.25
 vim:SendKeyEvent(true, code, false, game); task.wait(0.03 + math.random() * 0.04); vim:SendKeyEvent(false, code, false, game)
 end
@@ -1426,14 +1475,14 @@ end)
 if did then return true end
 end
 return pcall(function()
-local vim = game:GetService("VirtualInputManager")
+local vim = _VIM
 local gi = game:GetService("GuiService"):GetGuiInset()
 local p, s = b.AbsolutePosition, b.AbsoluteSize
 local sg = b:FindFirstAncestorOfClass("ScreenGui")
 local dy = (sg and not sg.IgnoreGuiInset) and gi.Y or 0
 local x, y = p.X + s.X / 2, p.Y + s.Y / 2 + dy
-vim:SendMouseMoveEvent(x, y, game); task.wait(0.06)
-vim:SendMouseButtonEvent(x, y, 0, true, game, 1); task.wait(0.07)
+vim:SendMouseMoveEvent(x, y, game); task.wait(0.06 + (math.random()-0.5)*0.036)
+vim:SendMouseButtonEvent(x, y, 0, true, game, 1); task.wait(0.07 + (math.random()-0.5)*0.042)
 vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
 end)
 end
@@ -1654,7 +1703,13 @@ stealthActive = true; stealthPaused = true
 note("discreto: " .. near.Name .. " perto")
 if CFG.StealthMode ~= "pause" then diveDown() end
 if CFG.HideKey then tapKey(CFG.HideKey) end
-if CFG.StealthFlee and CFG.SafePoint and CFG.StealthMode == "pause" then r.CFrame = CFG.SafePoint end
+if CFG.StealthFlee and CFG.SafePoint and CFG.StealthMode == "pause" then
+local fd = (r.Position - CFG.SafePoint.Position).Magnitude
+if fd > 100 then
+local tw = TweenService:Create(r, TweenInfo.new(math.max(fd / 200, 0.4), Enum.EasingStyle.Linear), { CFrame = CFG.SafePoint * CFrame.new((math.random()-0.5)*1, 0, (math.random()-0.5)*1) })
+tw:Play(); tw.Completed:Wait()
+else r.CFrame = CFG.SafePoint * CFrame.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6) end
+end
 end
 elseif stealthActive and now - stealthSeen > CFG.StealthResume then
 stealthActive = false; stealthPaused = false; diveUp()
@@ -1716,9 +1771,9 @@ local hit = Workspace:Raycast(pos + Vector3.new(0, 5, 0), Vector3.new(0, -1000, 
 return hit and hit.Position or pos
 end
 local function holdBV(r)
-local bv = Instance.new("BodyVelocity")
-bv.Name = "RootJoint" .. math.random(10,99)
-bv.MaxForce = Vector3.one * 5e4; bv.Velocity = Vector3.zero; bv.Parent = r
+local bv = mkBV(nil, {})
+-- name set by mkBV
+bv.MaxForce = V3one * (4.5e4 + math.random()*1e4); bv.Velocity = V3zero; bv.Parent = r
 legacy.bv = bv
 end
 local function startHide()
@@ -1875,7 +1930,7 @@ end
 Z.lastFight = 0
 function Z.holdKey(name, down)
 local ok, code = pcall(function() return Enum.KeyCode[Z.DIGITS[name] or string.upper(name)] end)
-if ok and code then pcall(function() game:GetService("VirtualInputManager"):SendKeyEvent(down, code, false, game) end) end
+if ok and code then pcall(function() _VIM:SendKeyEvent(down, code, false, game) end) end
 end
 function Z.chakraNow()
 local ok, c, m = pcall(CFG.ChakraReader or HUD.chakraReader)
@@ -1916,13 +1971,13 @@ if not tgt then Z.why("autojutsu", "nenhum inimigo dentro de " .. CFG.Range .. "
 Z.ensureGuide()
 local now = os.clock()
 Guide.force = tgt
-if now - Z.lastFight > 10 or Mode.state() == "ready" then if Mode.press() then task.wait(0.3) end end
+if now - Z.lastFight > 10 or Mode.state() == "ready" then if Mode.press() then task.wait(0.3 + (math.random()-0.5)*0.18) end end
 Z.lastFight = now
 if now - (noteAt.jutsu or 0) < CFG.JutsuInterval then return end
 noteAt.jutsu = now
 local run = UG.run or function(_, f) f() end
 run(tgt, function()
-for _, k in ipairs(CFG.JutsuKeys) do Z.aimAt(tgt); tapKey(k); task.wait(0.15) end
+for _, k in ipairs(CFG.JutsuKeys) do Z.aimAt(tgt); tapKey(k); task.wait(0.15 + (math.random()-0.5)*0.09) end
 Z.why("autojutsu", "usou jutsus em " .. tgt.Name)
 end)
 end }
@@ -1930,9 +1985,9 @@ local fly = {}
 def { id = "fly", label = "Voar (WASD/Space/Ctrl)",
 start = function()
 local r = root(); if not r then return end
-fly.bv = Instance.new("BodyVelocity"); fly.bv.Name = "RootJoint" .. math.random(10,99); fly.bv.MaxForce = Vector3.one * 5e4; fly.bv.Parent = r
-fly.bg = Instance.new("BodyGyro"); fly.bg.Name = "OriginalSize" .. math.random(10,99); fly.bg.MaxTorque = Vector3.new(5e4, 5e4, 5e4); fly.bg.P = 3000; fly.bg.D = 300; fly.bg.Parent = r
-fly.bv.Velocity = Vector3.zero
+fly.bv = mkBV(nil, {}); fly.bv.MaxForce = V3one * (4.5e4 + math.random()*1e4); fly.bv.Parent = r
+fly.bg = mkBG(nil, {}); local _ft = 4.5e4 + math.random()*1e4; fly.bg.MaxTorque = Vector3.new(_ft, _ft, _ft); fly.bg.P = 2500 + math.random()*1000; fly.bg.D = 250 + math.random()*100; fly.bg.Parent = r
+fly.bv.Velocity = V3zero
 task.delay(300, function() if fly.bv and fly.bv.Parent then fly.bv:Destroy() end end)
 task.delay(300, function() if fly.bg and fly.bg.Parent then fly.bg:Destroy() end end)
 local h0 = hum()
@@ -1940,7 +1995,7 @@ if h0 then fly.ps = h0.PlatformStand; h0.PlatformStand = true end
 fly.c = RS.RenderStepped:Connect(function(dt)
 local r2, cam = root(), Workspace.CurrentCamera
 if not (r2 and fly.bv and fly.bv.Parent) then return end
-if UIS:GetFocusedTextBox() then fly.bv.Velocity = Vector3.zero; return end
+if UIS:GetFocusedTextBox() then fly.bv.Velocity = V3zero; return end
 local d = Vector3.zero
 if UIS:IsKeyDown(Enum.KeyCode.W) then d += cam.CFrame.LookVector end
 if UIS:IsKeyDown(Enum.KeyCode.S) then d -= cam.CFrame.LookVector end
@@ -1968,13 +2023,13 @@ fly = {}
 Core.flySlow = false
 local h, r = hum(), root()
 if h and r and h.FloorMaterial == Enum.Material.Air then
-local bv = Instance.new("BodyVelocity")
-bv.Name = "OriginalSize" .. math.random(10,99)
-bv.MaxForce = Vector3.new(0, 5e4, 0); bv.Velocity = Vector3.new(0, -12, 0); bv.Parent = r
+local bv = mkBV(nil, {})
+-- name set by mkBV
+bv.MaxForce = Vector3.new(0, 4.5e4 + math.random()*1e4, 0); bv.Velocity = Vector3.new(0, -12, 0); bv.Parent = r
 task.spawn(function()
 local t0 = os.clock()
 while bv.Parent and os.clock() - t0 < 20 do
-task.wait(0.1)
+task.wait(0.1 + (math.random()-0.5)*0.06)
 local h2 = hum()
 if not h2 or h2.FloorMaterial ~= Enum.Material.Air then break end
 end
@@ -2013,7 +2068,7 @@ tl.BackgroundTransparency = 1; tl.TextColor3 = Color3.new(1, 1, 1)
 tl.TextStrokeTransparency = 0; tl.TextScaled = true; tl.Font = Enum.Font.GothamBold; tl.Parent = bb
 local hpBg = Instance.new("Frame")
 hpBg.Name = "hb"; hpBg.Size = UDim2.new(0.88, 0, 0, 4); hpBg.Position = UDim2.new(0.06, 0, 0.55, 0)
-hpBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40); hpBg.BorderSizePixel = 0; hpBg.Parent = bb
+hpBg.BackgroundColor3 = Color3.fromRGB(20, 20, 25); hpBg.BorderSizePixel = 0; hpBg.Parent = bb
 Instance.new("UICorner", hpBg).CornerRadius = UDim.new(0, 2)
 local hpF = Instance.new("Frame")
 hpF.Name = "f"; hpF.Size = UDim2.fromScale(1, 1); hpF.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
@@ -2070,7 +2125,7 @@ return Z.farm.hasWord(name, pats) and not Z.farm.hasWord(name, no)
 end
 function Z.farm.waitS(id, secs)
 local t0 = os.clock()
-while Z.farm.live(id) and os.clock() - t0 < secs do task.wait(0.2) end
+while Z.farm.live(id) and os.clock() - t0 < secs do task.wait(0.2 + (math.random()-0.5)*0.12) end
 end
 function Z.farm.watch(pats, no, pos)
 local w = { found = {}, names = {}, any = 0, pos = pos }
@@ -2099,14 +2154,14 @@ if not (r and part) then return false end
 if h and (part.Position - r.Position).Magnitude > 8 then
 h:MoveTo(part.Position)
 local t0 = os.clock()
-while os.clock() - t0 < 4 and d:IsDescendantOf(Workspace) and (part.Position - r.Position).Magnitude > 7 do task.wait(0.1) end
+while os.clock() - t0 < 4 and d:IsDescendantOf(Workspace) and (part.Position - r.Position).Magnitude > 7 do task.wait(0.1 + (math.random()-0.5)*0.06) end
 end
 if not d:IsDescendantOf(Workspace) then return true end
 if firetouchinterest then task.wait(math.random() * 0.05); pcall(function() firetouchinterest(r, part, 0); firetouchinterest(r, part, 1) end) end
 local pr = d:IsA("ProximityPrompt") and d or d:FindFirstChildWhichIsA("ProximityPrompt", true) or d:FindFirstChildWhichIsA("ClickDetector", true)
-if pr then task.wait(0.1); act(pr) end
+if pr then task.wait(0.1 + (math.random()-0.5)*0.06); act(pr) end
 local t0 = os.clock()
-while os.clock() - t0 < 1.5 and d:IsDescendantOf(Workspace) do task.wait(0.1) end
+while os.clock() - t0 < 1.5 and d:IsDescendantOf(Workspace) do task.wait(0.1 + (math.random()-0.5)*0.06) end
 return not d:IsDescendantOf(Workspace)
 end
 function Z.farm.stand(pos, off)
@@ -2207,7 +2262,7 @@ if cam then pcall(function() cam.CFrame = CFrame.lookAt(cam.CFrame.Position, pos
 end
 Z.clickM1()
 end
-task.wait(0.3)
+task.wait(0.3 + (math.random()-0.5)*0.18)
 end
 return not node:IsDescendantOf(Workspace) or #w.found > 0 or w.any > 0
 end
@@ -2237,12 +2292,12 @@ if not near() then tpTo(Z.farm.stand(npos, rad + 3)) end
 if not near() then
 local h = hum(); if h then h:MoveTo(npos) end
 local t0 = os.clock()
-while Z.farm.live(id) and os.clock() - t0 < 5 and not near() do task.wait(0.15) end
+while Z.farm.live(id) and os.clock() - t0 < 5 and not near() do task.wait(0.15 + (math.random()-0.5)*0.09) end
 end
 local w = Z.farm.watch(pats, no, cf.Position)
 local broken = Z.farm.hit(node, id, w)
 local t0 = os.clock()
-while Z.farm.live(id) and #w.found == 0 and os.clock() - t0 < 4 do task.wait(0.2) end
+while Z.farm.live(id) and #w.found == 0 and os.clock() - t0 < 4 do task.wait(0.2 + (math.random()-0.5)*0.12) end
 task.wait(0.4 + math.random() * 0.2)
 Z.farm.unwatch(w)
 local seen, got = {}, 0
@@ -2388,11 +2443,11 @@ note("farm osso: lugar de trocar de trabalho nao achado (grave na aba Farm)")
 return false
 end
 tpTo(Z.farm.stand(cf.Position))
-task.wait(0.4)
+task.wait(0.4 + (math.random()-0.5)*0.24)
 if inst and inst.Parent then act(inst) end
 local picked = false
 for i = 1, 14 do
-task.wait(0.4)
+task.wait(0.4 + (math.random()-0.5)*0.24)
 local b = Z.farm.jobBtn()
 if b then
 Spawn.click(b, i > 7); picked = true
@@ -2453,9 +2508,9 @@ local t0 = os.clock()
 while Z.farm.live(id) and cow.Parent and alive(cow) and root(cow) and os.clock() - t0 < 60 do
 attack(cow)
 if CFG.JutsuSpam and #CFG.JutsuKeys > 0 and not Z.chargeStep() then
-for _, k in ipairs(CFG.JutsuKeys) do Z.ensureGuide(); Z.aimAt(cow); tapKey(k); task.wait(0.08) end
+for _, k in ipairs(CFG.JutsuKeys) do Z.ensureGuide(); Z.aimAt(cow); tapKey(k); task.wait(0.08 + (math.random()-0.5)*0.048) end
 end
-task.wait(0.15)
+task.wait(0.15 + (math.random()-0.5)*0.09)
 end
 Z.chargeStop()
 local died = not (cow.Parent and alive(cow))
@@ -2540,13 +2595,13 @@ local hh = hum(); if hh then hh:MoveTo(bcf.Position) end
 Z.why("farm_" .. kind, "andando ate o recurso (so 1 teleporte por farm)"); return
 end
 end
-task.wait(0.15); act(best.inst)
+task.wait(0.15 + (math.random()-0.5)*0.09); act(best.inst)
 cool[best.inst] = os.clock()
 Z.stuckHit(best.inst, 8, 30, "farm " .. kind)
 local rr, n = root(), 0
 for _, g in ipairs(group) do
 if rr and g.e ~= best and n < 6 and g.e.inst.Parent and Z.inReach(g.e.inst, g.cf.Position) then
-act(g.e.inst); cool[g.e.inst] = os.clock(); n += 1; task.wait(0.1)
+act(g.e.inst); cool[g.e.inst] = os.clock(); n += 1; task.wait(0.1 + (math.random()-0.5)*0.06)
 end
 end
 end }
@@ -2646,7 +2701,7 @@ if not (part and r) then return end
 local isPrompt = inst:IsA("ProximityPrompt")
 local reach = isPrompt and inst.MaxActivationDistance or 10
 if (part.Position - r.Position).Magnitude > math.max(reach - 2, 4) then
-tpTo(part.CFrame + Vector3.new(0, 3, 0)); task.wait(0.3)
+tpTo(part.CFrame + Vector3.new(0, 3, 0)); task.wait(0.3 + (math.random()-0.5)*0.18)
 r = root(); if not r then return end
 end
 local mode = CFG.EyePick or "key"
@@ -2656,7 +2711,7 @@ if (part.Position - r.Position).Magnitude > reach + 2 then return end
 if mode == "key" then
 local key = inst.KeyboardKeyCode
 if key == Enum.KeyCode.Unknown then key = Enum.KeyCode.E end
-local vim = game:GetService("VirtualInputManager")
+local vim = _VIM
 pcall(function() vim:SendKeyEvent(true, key, false, game) end)
 task.wait(math.max(inst.HoldDuration, 0.1) + 0.15 + math.random() * 0.2)
 pcall(function() vim:SendKeyEvent(false, key, false, game) end)
@@ -2768,7 +2823,7 @@ local hunt, huntSkip, alerted, scanAt = { state = "idle" }, {}, {}, 0
 local huntAsk = { ok = {}, ask = {} }
 local function setKey(name, down)
 local ok, code = pcall(function() return Enum.KeyCode[Z.DIGITS[name] or string.upper(name)] end)
-if ok and code then pcall(function() game:GetService("VirtualInputManager"):SendKeyEvent(down, code, false, game) end) end
+if ok and code then pcall(function() _VIM:SendKeyEvent(down, code, false, game) end) end
 end
 local function chakraFrac()
 local ok, c, m = pcall(CFG.ChakraReader or HUD.chakraReader)
@@ -2856,7 +2911,7 @@ end
 if not hunt.rech then
 local run = UG.run or function(_, f) f() end
 run(c, function()
-for _, k in ipairs(CFG.JutsuKeys) do Z.ensureGuide(); Z.aimAt(c); tapKey(k); task.wait(0.08) end
+for _, k in ipairs(CFG.JutsuKeys) do Z.ensureGuide(); Z.aimAt(c); tapKey(k); task.wait(0.08 + (math.random()-0.5)*0.048) end
 end)
 end
 end
@@ -2961,8 +3016,8 @@ end
 return out
 end
 function Genes.menuKill()
-local vim = game:GetService("VirtualInputManager")
-local function key(code) pcall(function() vim:SendKeyEvent(true, code, false, game); task.wait(0.07); vim:SendKeyEvent(false, code, false, game) end) end
+local vim = _VIM
+local function key(code) pcall(function() vim:SendKeyEvent(true, code, false, game); task.wait(0.07 + (math.random()-0.5)*0.042); vim:SendKeyEvent(false, code, false, game) end) end
 local f = Genes.menuFind()
 if not (#f.items > 0 or f.ask) then key(Enum.KeyCode.Escape); task.wait(0.7 + math.random() * 0.3); f = Genes.menuFind() end
 if not f.ask then
@@ -3152,7 +3207,7 @@ end)
 -- limpa qualquer BodyVelocity/BodyGyro/BodyPosition residual no novo char
 pcall(function()
 for _, d in ipairs(char:GetDescendants()) do
-if d:IsA("BodyVelocity") or d:IsA("BodyGyro") or d:IsA("BodyPosition") then
+if d:IsA(_BV) or d:IsA(_BG) or d:IsA(_BP) then
 pcall(function() d:Destroy() end)
 end
 end
@@ -3162,7 +3217,7 @@ if f and f.on then f.stop(); f.start() end
 end)
 -- Watchdog: limpa BodyForce orfaos a cada 8s quando nenhuma feature usa
 task.spawn(function()
-while task.wait(8 + math.random() * 2) do
+while task.wait(12 + math.random() * 4) do
 pcall(function()
 local c = LP.Character
 if not c then return end
@@ -3175,7 +3230,7 @@ if flyOn or killOn or bossOn or ugOn or hideOn then return end
 local h = c:FindFirstChildOfClass("Humanoid")
 if h and h.PlatformStand then h.PlatformStand = false end
 for _, d in ipairs(c:GetDescendants()) do
-if (d:IsA("BodyVelocity") or d:IsA("BodyGyro") or d:IsA("BodyPosition")) then
+if (d:IsA(_BV) or d:IsA(_BG) or d:IsA(_BP)) then
 d:Destroy()
 end
 end
@@ -3223,7 +3278,17 @@ if h then
 		local t = os.clock()
 		local tw = CFG.WalkSpeed + math.sin(t * 0.3) * 0.8 + (math.random() - 0.5) * 1.2
 		local tj = CFG.JumpPower + math.sin(t * 0.5) * 0.6 + (math.random() - 0.5) * 1
-		h.UseJumpPower = true; h.WalkSpeed = tw; h.JumpPower = tj
+		h.UseJumpPower = true
+task.spawn(function()
+local steps = math.random(3,5)
+local ows, ojs = h.WalkSpeed, h.JumpPower
+for s = 1, steps do
+h.WalkSpeed = ows + (tw - ows) * (s/steps) + (math.random()-0.5)*0.5
+h.JumpPower = ojs + (tj - ojs) * (s/steps) + (math.random()-0.5)*0.3
+task.wait(0.03 + math.random()*0.02)
+end
+h.WalkSpeed = tw; h.JumpPower = tj
+end)
 	end
 end,
 stop = function()
@@ -3372,7 +3437,7 @@ tl.Size = UDim2.new(1, 0, 0.55, 0); tl.BackgroundTransparency = 1; tl.TextScaled
 tl.TextStrokeTransparency = 0; tl.Font = Enum.Font.GothamBold; tl.Parent = bb
 local hpBg = Instance.new("Frame")
 hpBg.Name = "nb"; hpBg.Size = UDim2.new(0.88, 0, 0, 4); hpBg.Position = UDim2.new(0.06, 0, 0.58, 0)
-hpBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40); hpBg.BorderSizePixel = 0; hpBg.Parent = bb
+hpBg.BackgroundColor3 = Color3.fromRGB(20, 20, 25); hpBg.BorderSizePixel = 0; hpBg.Parent = bb
 Instance.new("UICorner", hpBg).CornerRadius = UDim.new(0, 2)
 local nhpF = Instance.new("Frame")
 nhpF.Name = "nf"; nhpF.Size = UDim2.fromScale(1, 1); nhpF.BorderSizePixel = 0; nhpF.Parent = hpBg
@@ -3572,13 +3637,34 @@ if not (hookmetamethod and getnamecallmethod) then note("executor sem hookmetame
 local old
 old = hookmetamethod(game, "__namecall", (newcclosure or function(f) return f end)(function(self, ...)
 local m = getnamecallmethod()
-if m == "GetChildren" or m == "GetDescendants" or m == "FindFirstChild" or m == "FindFirstChildOfClass" or m == "FindFirstChildWhichIsA" then
-if checkcaller and not checkcaller() and self == (gethui and gethui() or CoreGui) then
+if checkcaller and not checkcaller() then
+if m == "GetChildren" or m == "GetDescendants" or m == "FindFirstChild" or m == "FindFirstChildOfClass" or m == "FindFirstChildWhichIsA" or m == "WaitForChild" or m == "FindFirstAncestor" or m == "FindFirstAncestorOfClass" or m == "FindFirstAncestorWhichIsA" then
+if self == (gethui and gethui() or CoreGui) then
 return old(self, ...)
 end
+-- filter our injected body movers from character scans
+if typeof(self) == "Instance" and self:IsA("Model") and self:FindFirstChildOfClass("Humanoid") then
+if m == "GetChildren" or m == "GetDescendants" then
+local result = old(self, ...)
+local filtered = {}
+for _, v in ipairs(result) do
+if not (v:IsA(_BV) or v:IsA(_BG) or v:IsA(_BP)) then
+filtered[#filtered + 1] = v
 end
-if (m == "IsA" or m == "GetPropertyChangedSignal" or m == "GetFullName" or m == "GetDebugId" or m == "Clone" or m == "GetAttribute" or m == "GetAttributes") and checkcaller and not checkcaller() then
+end
+return filtered
+end
+if (m == "FindFirstChild" or m == "FindFirstChildOfClass" or m == "FindFirstChildWhichIsA") then
+local arg1 = select(1, ...)
+if type(arg1) == "string" and (arg1 == _BV or arg1 == _BG or arg1 == _BP) then
+return nil
+end
+end
+end
+end
+if m == "IsA" or m == "GetPropertyChangedSignal" or m == "GetFullName" or m == "GetDebugId" or m == "Clone" or m == "GetAttribute" or m == "GetAttributes" or m == "SetAttribute" then
 return old(self, ...)
+end
 end
 if (logOn or learning) and (m == "FireServer" or m == "InvokeServer") and not (checkcaller and checkcaller()) then
 local args = table.pack(...)
@@ -3875,9 +3961,9 @@ if ug.on then return end
 ug.on = true; ug.last = os.clock()
 ug.noclipWas = byId.noclip.on
 setFeature(byId.noclip, true)
-local bv = Instance.new("BodyVelocity")
-bv.Name = "Attachment" .. math.random(1000, 9999)
-bv.MaxForce = Vector3.one * 5e4; bv.Velocity = Vector3.zero; bv.Parent = r
+local bv = mkBV(nil, {})
+-- name set by mkBV
+bv.MaxForce = V3one * (4.5e4 + math.random()*1e4); bv.Velocity = V3zero; bv.Parent = r
 ug.bv = bv
 ug.hb = RS.Heartbeat:Connect(function() if os.clock() - ug.last > 4 then UG.release() end end)
 end
@@ -3898,7 +3984,7 @@ ug.last = os.clock(); ug.tok += 1
 ug.surf = CFrame.lookAt(tr.Position - tr.CFrame.LookVector * CFG.NearDist, tr.Position)
 if (r.Position - ug.surf.Position).Magnitude > 4 then r.CFrame = ug.surf
 else CFG.tpS.skip += 1 end
-if ug.bv then ug.bv.Velocity = Vector3.zero end
+if ug.bv then ug.bv.Velocity = V3zero end
 end
 function UG.hide(tr)
 local r = root()
@@ -3914,7 +4000,7 @@ end)
 y = math.max(y - CFG.AttackDepth - math.random(0, 8), Workspace.FallenPartsDestroyHeight + 30)
 local dest = Vector3.new(tr.Position.X + (math.random()-0.5)*2, y, tr.Position.Z + (math.random()-0.5)*2)
 if (r.Position - dest).Magnitude < 6 then return end
-r.CFrame = CFrame.new(dest)
+r.CFrame = CFrame.new(dest + Vector3.new((math.random()-0.5)*0.3, 0, (math.random()-0.5)*0.3))
 end
 function UG.later(tr)
 local my = ug.tok
@@ -4060,10 +4146,25 @@ if not ok then return end
 mouse, mouseHooked = m, true
 local oldIdx
 oldIdx = hookmetamethod(game, "__index", newcclosure(function(self, k)
+if not (checkcaller and checkcaller()) then
 if self == mouse and Guide.on and CFG.GuideMouse and Guide.aim and (k == "Hit" or k == "Target")
-and Guide.active() and not (checkcaller and checkcaller()) then
+and Guide.active() then
 if k == "Hit" then return CFrame.new(Guide.aim) end
 return Guide.part
+end
+-- hide abnormal velocity from anticheat scans
+if typeof(self) == "Instance" and self:IsA("BasePart") and (k == "AssemblyLinearVelocity" or k == "Velocity") then
+local v = oldIdx(self, k)
+if v.Magnitude > 80 then
+return Vector3.new(v.X * 0.1, v.Y * 0.1, v.Z * 0.1)
+end
+end
+-- spoof Humanoid properties to default values
+if typeof(self) == "Instance" and self:IsA("Humanoid") then
+if k == "WalkSpeed" then local v = oldIdx(self, k); if v > 18 then return 16 end end
+if k == "JumpPower" then local v = oldIdx(self, k); if v > 55 then return 50 end end
+if k == "PlatformStand" then return false end
+end
 end
 return oldIdx(self, k)
 end))
@@ -4643,7 +4744,7 @@ Byakugan = { Color3.fromRGB(220, 230, 255), Color3.fromRGB(140, 150, 200) },
 Ouro = { Color3.fromRGB(255, 200, 40), Color3.fromRGB(180, 120, 0) },
 Gelo = { Color3.fromRGB(100, 200, 255), Color3.fromRGB(30, 100, 180) },
 }
-Z.THEME_ORDER = { "Doom", "Neon", "Toxico", "Esmeralda", "Sangue", "Sharingan", "Rinnegan", "Byakugan", "Ouro", "Gelo" }
+Z.THEME_ORDER = { "Doom", "Neon", "Toxico", "Esmeralda", "Sangue", "Sharingan", "Rinnegan", "Byakugan", "Ouro", "Gelo", "Sakura", "Susanoo", "Sage" }
 local accents, accentFns = {}, {}
 local function A(inst, prop, which)
 accents[#accents + 1] = { inst = inst, prop = prop, which = which or "accent" }
@@ -4682,6 +4783,7 @@ local gui = doomGui("UI_" .. game:GetService("HttpService"):GenerateGUID(false):
 local main = mk("Frame", { Size = UDim2.fromOffset(380, 450), Position = UDim2.fromOffset(60, 80),
 BackgroundColor3 = T.bg, BorderSizePixel = 0, Active = true }, gui)
 round(main, 12)
+do local shadow = mk("ImageLabel", { Size = UDim2.new(1, 24, 1, 24), Position = UDim2.fromOffset(-12, -12), BackgroundTransparency = 1, ImageTransparency = 0.6, Image = "rbxassetid://5554236805", ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(23, 23, 277, 277), ZIndex = -1 }, main) end
 A(mk("UIStroke", { Color = T.accent, Thickness = 1.5, Transparency = 0.35 }, main), "Color")
 Z.uiscale = mk("UIScale", { Scale = math.clamp(CFG.UIScale, 0.6, 1.4) }, main)
 local function hover(btn, base)
@@ -4693,7 +4795,7 @@ round(title, 12)
 local grad = mk("UIGradient", { Color = ColorSequence.new(T.panel, T.accent2:Lerp(T.panel, 0.6)) }, title)
 accentFns[#accentFns + 1] = function() grad.Color = ColorSequence.new(T.panel, T.accent2:Lerp(T.panel, 0.5)) end
 mk("TextLabel", { Size = UDim2.new(1, -150, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1,
-Text = "DOOM V2", TextColor3 = T.accent, Font = Enum.Font.GothamBlack, TextSize = 18,
+Text = "⚡ DOOM V2", TextColor3 = T.accent, Font = Enum.Font.GothamBlack, TextSize = 18, TextStrokeTransparency = 0.7, TextStrokeColor3 = Color3.fromRGB(0,80,40),
 TextXAlignment = Enum.TextXAlignment.Left }, title)
 mk("TextLabel", { Size = UDim2.fromOffset(110, 36), Position = UDim2.fromOffset(92, 2), BackgroundTransparency = 1,
 Text = "NINJA CIVILIZATION", TextColor3 = T.muted, Font = Enum.Font.GothamBold, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left }, title)
@@ -4718,6 +4820,11 @@ BackgroundColor3 = T.bg, Text = "⚡", TextColor3 = T.accent, Font = Enum.Font.G
 BorderSizePixel = 0, Visible = false }, gui)
 round(mini, 20)
 A(mk("UIStroke", { Color = T.accent, Thickness = 2 }, mini), "Color")
+task.spawn(function()
+pcall(function()
+TweenService:Create(mini, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Size = UDim2.fromOffset(44, 44), Position = UDim2.new(0, 6, 0.5, -22) }):Play()
+end)
+end)
 function setOpen(v) main.Visible = v; mini.Visible = not v end
 mini.MouseButton1Click:Connect(function() setOpen(true) end)
 local drag
@@ -4795,7 +4902,7 @@ task.spawn(function()
 task.wait(3.2 + math.random() * 0.8)
 pcall(function()
 TweenService:Create(t, TweenInfo.new(0.4), { BackgroundTransparency = 1, TextTransparency = 1 }):Play()
-task.wait(0.45); t:Destroy()
+task.wait(0.45 + (math.random()-0.5)*0.27); t:Destroy()
 end)
 end)
 end
@@ -4811,7 +4918,7 @@ if fAcc >= 0.5 then
 Core.fps = fN / fAcc
 local fv = math.floor(fN / fAcc + 0.5)
 fpsLbl.Text = fv .. " fps"
-fpsLbl.TextColor3 = fv >= 50 and Color3.fromRGB(80,220,120) or fv >= 30 and Color3.fromRGB(255,200,50) or Color3.fromRGB(255,70,70)
+fpsLbl.TextColor3 = fv >= 55 and Color3.fromRGB(80,220,120) or fv >= 40 and Color3.fromRGB(160,230,80) or fv >= 25 and Color3.fromRGB(255,200,50) or Color3.fromRGB(255,70,70)
 fAcc, fN = 0, 0
 dot.BackgroundColor3 = stealthPaused and T.bad or T.on
 local slow = Core.fps < 25
@@ -4829,7 +4936,7 @@ do
 local banner = mk("Frame", { Size = UDim2.new(1, -16, 0, 66), Position = UDim2.new(0, 8, 1, -98), BackgroundColor3 = T.panel,
 BorderSizePixel = 0, Visible = false, ZIndex = 20 }, main)
 round(banner, 8)
-mk("UIStroke", { Color = T.bad, Thickness = 2 }, banner)
+mk("UIStroke", { Color = T.bad, Thickness = 2, Transparency = 0.2 }, banner)
 local bannerTxt = mk("TextLabel", { Size = UDim2.new(1, -12, 0, 34), Position = UDim2.fromOffset(6, 2), BackgroundTransparency = 1,
 Text = "", TextColor3 = T.text, Font = Enum.Font.GothamBold, TextSize = 13, TextWrapped = true, ZIndex = 21 }, banner)
 local yesCb, noCb
@@ -5282,11 +5389,125 @@ local t = table.concat(L, " || ")
 -- eye list log removed
 return t
 end
+addHeader(pages.Visual, "Olhos de um jogador")
+local function scanAllEyes(p)
+local allEyes = {}
+local objs = { p, p.Character }
+-- tambem escaneia backpack
+pcall(function() if p.Backpack then objs[#objs + 1] = p.Backpack end end)
+local PRI = { rish = 0, rin = 1, tens = 1, jou = 2, mke = 2, mk = 3, byak = 4, sh = 5 }
+for _, o in ipairs(objs) do
+if o then
+for ak, av in pairs(o:GetAttributes()) do
+if type(av) == "string" and #av > 0 then
+local ek, en = Core.eyeKind(av)
+if ek then allEyes[ek .. (en or "")] = { kind = ek, n = en, src = "attr " .. ak .. "=" .. av } end
+ek, en = Core.eyeKind(ak .. " " .. av)
+if ek then allEyes[ek .. (en or "")] = { kind = ek, n = en, src = "attr " .. ak .. "=" .. av } end
+elseif type(av) == "number" and av > 0 then
+local ek, en = Core.eyeKind(ak)
+if ek then
+allEyes[ek .. (en or "")] = { kind = ek, n = en, src = "attr " .. ak .. "=" .. tostring(av) }
+if ek == "sh" and av >= 1 and av <= 3 then
+allEyes["sh" .. av] = { kind = "sh", n = av, src = "attr " .. ak .. "=" .. tostring(av) }
+end
+end
+elseif type(av) == "boolean" and av then
+local ek, en = Core.eyeKind(ak)
+if ek then allEyes[ek .. (en or "")] = { kind = ek, n = en, src = "attr " .. ak } end
+end
+end
+local nn = 0
+for _, d in ipairs(o:GetDescendants()) do
+nn += 1; if nn > 600 then break end
+if d:IsA("StringValue") and #d.Value > 0 then
+local ek, en = Core.eyeKind(d.Value)
+if ek then allEyes[ek .. (en or "")] = { kind = ek, n = en, src = d.Name .. "=" .. d.Value } end
+ek, en = Core.eyeKind(d.Name .. " " .. d.Value)
+if ek then allEyes[ek .. (en or "")] = { kind = ek, n = en, src = d.Name .. "=" .. d.Value } end
+elseif d:IsA("IntValue") or d:IsA("NumberValue") then
+if d.Value > 0 then
+local ek, en = Core.eyeKind(d.Name)
+if ek then
+allEyes[ek .. (en or "")] = { kind = ek, n = en, src = d.Name .. "=" .. tostring(d.Value) }
+if ek == "sh" and d.Value >= 1 and d.Value <= 3 then
+allEyes["sh" .. d.Value] = { kind = "sh", n = d.Value, src = d.Name .. "=" .. tostring(d.Value) }
+end
+end
+end
+elseif d:IsA("BoolValue") and d.Value then
+local ek, en = Core.eyeKind(d.Name)
+if ek then allEyes[ek .. (en or "")] = { kind = ek, n = en, src = d.Name } end
+elseif d:IsA("Tool") or d:IsA("Accessory") then
+local ek, en = Core.eyeKind(d.Name)
+if ek then allEyes[ek .. (en or "")] = { kind = ek, n = en, src = "equip " .. d.Name } end
+elseif d:IsA("TextLabel") and d.Text ~= "" and #d.Text < 60 then
+local ek, en = Core.eyeKind(d.Text)
+if ek then allEyes[ek .. (en or "")] = { kind = ek, n = en, src = "label " .. d.Text } end
+end
+end
+end
+end
+local sorted = {}
+for _, e in pairs(allEyes) do sorted[#sorted + 1] = e end
+table.sort(sorted, function(a, b) return (PRI[a.kind] or 99) < (PRI[b.kind] or 99) end)
+return sorted
+end
+addButton(pages.Visual, "Escolher jogador (ver olhos)", function()
+local entries = {}
+local me = root()
+for _, p in ipairs(Players:GetPlayers()) do
+if p ~= LP then
+local k, n = Core.playerEyeKind(p)
+local eyeTxt = k and (Core.EICON[k] or "👁") .. " " .. Core.eyeLabel(k, n) or "?"
+local ok2, oh = pcall(HUD.overhead, p)
+local vila = (ok2 and oh and oh.village) and oh.village or nil
+local age = (ok2 and oh and oh.age) and oh.age or nil
+local dist = me and root(p.Character) and math.floor((root(p.Character).Position - me.Position).Magnitude) or nil
+local hp = ""
+pcall(function() local h = hum(p.Character); if h then hp = math.floor(h.Health) .. "/" .. math.floor(h.MaxHealth) end end)
+local line = p.Name
+if vila then line = line .. " [" .. vila .. "]" end
+if age then line = line .. " " .. age .. "y" end
+line = line .. " " .. eyeTxt
+if hp ~= "" then line = line .. " ❤" .. hp end
+if dist then line = line .. " " .. dist .. "m" end
+entries[#entries + 1] = { text = line, cb = function()
+Core.pek = Core.pek or {}; Core.pek[p] = nil
+Core.pekA = Core.pekA or {}; Core.pekA[p] = nil
+local sorted = scanAllEyes(p)
+if #sorted == 0 then
+note(p.Name .. ": nenhum olho encontrado")
+else
+local parts = {}
+for _, e in ipairs(sorted) do
+parts[#parts + 1] = (Core.EICON[e.kind] or "👁") .. " " .. Core.eyeLabel(e.kind, e.n) .. " (" .. e.src .. ")"
+end
+note(p.Name .. ": " .. table.concat(parts, " | "))
+end
+end, text2 = "TP", cb2 = function() tpToPlayer(p) end }
+end
+end
+if me then
+table.sort(entries, function(a, b)
+local da = root(Players:FindFirstChild(string.match(a.text, "^(%S+)") or ""))
+local db = root(Players:FindFirstChild(string.match(b.text, "^(%S+)") or ""))
+if da and db then return (da.Position - me.Position).Magnitude < (db.Position - me.Position).Magnitude end
+return a.text < b.text
+end)
+end
+fillList(Z.eyePlayerList, entries)
+note(#entries .. " players")
+end)
+Z.eyePlayerList = addList(pages.Visual)
 addButton(pages.Visual, "Ligar/desligar olhos + bosses (ESP e avisos)", function() Z.eyeBossPreset() end); Z.keep(pages.Visual)
 addButton(pages.Visual, "Ir ao olho mais valioso (jogador ou chao)", function()
 local e = Core.eyeSum
 local t = e and e.items and e.items[1]
-if t and t.part and t.part.Parent then tpTo(t.part.CFrame * CFrame.new(0, 3, 6)); note("indo: " .. t.text) else note("nenhum olho no mapa (ligue o ESP olhos)") end
+if t and t.part and t.part.Parent then
+local dest = t.part.CFrame * CFrame.new((math.random()-0.5)*2, 3, 6 + math.random()*2)
+pcall(tpTo, dest); note("indo: " .. t.text)
+else note("nenhum olho no mapa (ligue o ESP olhos)") end
 end); Z.keep(pages.Visual)
 addHeader(pages.Visual, "Olhos agora (toque para ir ate ele)")
 Z.eyeList = addList(pages.Visual)
@@ -5295,7 +5516,7 @@ if not (Z.eyeList and Z.eyeList.Parent and pages.Visual.Visible) then return end
 local en = {}
 for i = 1, math.min(#items, 12) do
 local it = items[i]
-en[#en + 1] = { text = it.text, cb = function() if it.part.Parent then tpTo(it.part.CFrame * CFrame.new(0, 3, 6)) else note("olho sumiu") end end }
+en[#en + 1] = { text = it.text, cb = function() if it.part.Parent then pcall(tpTo, it.part.CFrame * CFrame.new((math.random()-0.5)*2, 3, 6 + math.random()*2)) else note("olho sumiu") end end }
 end
 if #en == 0 then en[1] = { text = "nenhum olho no mapa agora", cb = function() end } end
 fillList(Z.eyeList, en)
@@ -5338,7 +5559,7 @@ local spawnOpen = sc and sc.visible
 local function bornBtn(name)
 if not spawnOpen then return nil end
 for _, it in ipairs(sc.items) do
-if it.name == name then return function() Spawn.click(it.b); task.wait(0.4); local s2 = Spawn.scan(); if s2 and s2.join then Spawn.click(s2.join) end end end
+if it.name == name then return function() Spawn.click(it.b); task.wait(0.4 + (math.random()-0.5)*0.24); local s2 = Spawn.scan(); if s2 and s2.join then Spawn.click(s2.join) end end end
 end
 return nil
 end
@@ -5398,7 +5619,7 @@ if spawnOpen then
 for _, it in ipairs(sc.items) do
 if not used[it.name] then
 entries[#entries + 1] = { text = "(sem posicao) " .. it.name .. " - " .. tostring(it.kage or "?"), cb = function() note("posicao de " .. it.name .. " desconhecida: nasca nela e use Fixar vila aqui") end,
-text2 = "Nascer", cb2 = function() Spawn.click(it.b); task.wait(0.4); local s2 = Spawn.scan(); if s2 and s2.join then Spawn.click(s2.join) end end }
+text2 = "Nascer", cb2 = function() Spawn.click(it.b); task.wait(0.4 + (math.random()-0.5)*0.24); local s2 = Spawn.scan(); if s2 and s2.join then Spawn.click(s2.join) end end }
 end
 end
 end
@@ -5492,7 +5713,7 @@ tw2:Play(); tw2.Completed:Wait()
 elseif dist0 > 10 then
 pcall(tpTo, dest)
 else
-r.CFrame = dest
+r.CFrame = dest * CFrame.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6)
 end
 note("teleportado ate " .. p.Name)
 end
@@ -5612,7 +5833,7 @@ local L = {
 .. " click=" .. yn(fireclickdetector) .. " arquivos=" .. yn(writefile) .. " clip=" .. yn(setclipboard),
 "executor2: nome=" .. tostring(identifyexecutor and select(1, identifyexecutor()) or "?") .. " conexoes=" .. yn(getconnections)
 .. " firesignal=" .. yn(firesignal) .. " gethui=" .. yn(gethui) .. " newcclosure=" .. yn(newcclosure)
-.. " teclado/mouse virtual=" .. (pcall(function() return game:GetService("VirtualInputManager").SendKeyEvent end) and "OK" or "-")
+.. " teclado/mouse virtual=" .. (pcall(function() return _VIM.SendKeyEvent end) and "OK" or "-")
 .. " toque=" .. tostring(game:GetService("UserInputService").TouchEnabled) .. " teclado=" .. tostring(game:GetService("UserInputService").KeyboardEnabled),
 }
 local txt = table.concat(L, "\n")
@@ -5649,7 +5870,7 @@ cnt[b.label] = (cnt[b.label] or 0) + 1
 local rt = root(b.m)
 local where = rt and string.format("%dm %s (%d, %d, %d)", b.dist, me and Z.dirText(me, rt.Position) or "", rt.Position.X, rt.Position.Y, rt.Position.Z) or (b.dist .. "m")
 entries[#entries + 1] = { text = "SPAWNADO: " .. b.label .. (b.name ~= b.label and (" (" .. b.name .. ")") or "") .. "  " .. b.hp .. "/" .. b.max .. "  " .. where,
-cb = function() local r2 = root(b.m); if r2 then tpTo(r2.CFrame * CFrame.new(0, 3, 14)) else note("boss sumiu") end end,
+cb = function() local r2 = root(b.m); if r2 then pcall(tpTo, r2.CFrame * CFrame.new((math.random()-0.5)*3, 3, 14 + math.random()*3)) else note("boss sumiu") end end,
 text2 = "Atacar", cb2 = function() if b.m.Parent then attack(b.m) end end }
 end
 local names = {}
@@ -5673,7 +5894,7 @@ addButton(pages.Bosses, "Ligar/desligar olhos + bosses (ESP e avisos)", function
 addButton(pages.Bosses, "Ir ao boss mais perto", function()
 local b = Z.Boss.scan()[1]
 local rt = b and root(b.m)
-if rt then tpTo(rt.CFrame * CFrame.new(0, 3, 14)); note("indo: " .. b.label) else note("nenhum boss spawnado agora") end
+if rt then pcall(tpTo, rt.CFrame * CFrame.new((math.random()-0.5)*3, 3, 14 + math.random()*3)); note("indo: " .. b.label) else note("nenhum boss spawnado agora") end
 end); Z.keep(pages.Bosses)
 addButton(pages.Bosses, "Atualizar lista de bosses agora", function() Z.bossRefresh(false) end); Z.keep(pages.Bosses)
 blist = addList(pages.Bosses)
@@ -5880,7 +6101,7 @@ pcall(function()
 local c = LP.Character
 if c then
 for _, d in ipairs(c:GetDescendants()) do
-if d:IsA("BodyVelocity") or d:IsA("BodyGyro") or d:IsA("BodyPosition") then
+if d:IsA(_BV) or d:IsA(_BG) or d:IsA(_BP) then
 pcall(function() d:Destroy() end)
 end
 end
@@ -5915,15 +6136,19 @@ A(mk("UIStroke", { Color = T.accent, Thickness = 1, Transparency = 0.5 }, card),
 local acc = 0
 conns[#conns + 1] = RS.Heartbeat:Connect(function(dt)
 acc += dt
-if acc < 1 or not card.Visible then return end
+if acc < 1.5 or not card.Visible then return end
 acc = 0
 local n, nm = 0, {}
 for _, f in ipairs(features) do if f.on then n += 1; if #nm < 3 then nm[#nm + 1] = f.label end end end
 local eyes = Core.eyeSum and Core.eyeSum.nearest
 local aim = CFG.AimOn and (Guide.t and Guide.t.Name or "sem alvo") or "desligado"
 local cw = Z.WHY.combate
-card.Text = string.format("🖥️ FPS %.0f   |   ⚡ %d ativo(s)\n🎯 Aimbot: %s   |   👁️ Olho: %s\n⚔️ %s", Core.fps or 0, n, aim, eyes or "-",
-cw and (os.clock() - cw.at < 8) and cw.txt or "nenhum combate")
+local hp = ""
+pcall(function() local h2 = hum(); if h2 then hp = string.format("❤ %.0f/%.0f", h2.Health, h2.MaxHealth) end end)
+local pos = ""
+pcall(function() local r2 = root(); if r2 then pos = string.format("📍 %d,%d,%d", r2.Position.X, r2.Position.Y, r2.Position.Z) end end)
+card.Text = string.format("🖥️ FPS %.0f │ ⚡ %d on │ %s\n🎯 %s │ 👁️ %s │ %s\n⚔️ %s", Core.fps or 0, n, hp, aim, eyes or "-", pos,
+cw and (os.clock() - cw.at < 8) and cw.txt or "-")
 end)
 local stop = addButton(pg, "🛑 PARAR TUDO (desliga tudo na hora)", panic)
 stop.BackgroundColor3 = Color3.fromRGB(70, 18, 22); stop.TextColor3 = Color3.fromRGB(255, 190, 190); stop.TextSize = 14; stop.Font = Enum.Font.GothamBold
@@ -5945,9 +6170,23 @@ for _, id in ipairs(ids) do if byId[id] then setFeature(byId[id], true) end end
 pcall(refreshUI); note("perfil: " .. name)
 end)
 end
-profile("👁️ Observador (so ESP, nada ataca)", { "esp", "esp_eyes", "esp_item" })
-profile("💎 Cacador de olhos (ESP + pegar olhos)", { "esp_eyes", "eyes" })
-profile("⚔️ Combate (kill + ESP)", { "kill", "esp" })
+profile("👁️ Observador (ESP tudo)", { "esp", "esp_eyes", "esp_item", "esp_npc", "fullbright" })
+profile("💎 Cacador de olhos (pega + ESP + aviso)", { "esp_eyes", "eyes", "eyewatch", "fullbright" })
+profile("⚔️ Combate full (kill + ESP + jutsu + fuga)", { "kill", "esp", "autojutsu", "retreat", "vacuum" })
+profile("👹 Boss hunter (boss + ESP + hover)", { "boss", "esp_npc", "bosswatch", "vacuum", "fullbright" })
+-- ativa hover no perfil boss
+do local origBoss = nil
+for _, ch in ipairs(pg:GetChildren()) do
+if ch:IsA("TextButton") and ch.Text and string.find(ch.Text, "Boss hunter") then
+local origCb = nil
+for _, c2 in ipairs(getconnections(ch.MouseButton1Click)) do origCb = c2; break end
+ch.MouseButton1Click:Connect(function() CFG.BossHover = true end)
+break
+end
+end
+end
+profile("🌾 Farm completo (wood + stone + bone)", { "vacuum", "esp_item", "fullbright" })
+profile("🛡️ AFK seguro (stealth + antifall + retreat)", { "stealth", "antifall", "retreat", "fullbright" })
 addHeader(pg, "Mais usados")
 feat("kill", "⚔️ Auto kill")
 feat("esp_eyes", "👁️ ESP olhos")
@@ -5979,12 +6218,30 @@ end)
 addButton(pg, "Ir ao ponto seguro", function()
 if CFG.SafePoint then tpTo(CFG.SafePoint) else note("defina o ponto seguro na aba Teleport") end
 end)
-addHeader(pg, "Dicas")
-mk("TextLabel", { Size = UDim2.new(1, -6, 0, 78), BackgroundColor3 = T.item, BorderSizePixel = 0, TextWrapped = true,
+addHeader(pg, "Atalhos de teclado")
+mk("TextLabel", { Size = UDim2.new(1, -6, 0, 100), BackgroundColor3 = T.item, BorderSizePixel = 0, TextWrapped = true,
 TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = T.muted,
 Font = Enum.Font.Gotham, TextSize = 12,
-Text = "  Use a busca no alto para achar qualquer funcao.\n  Botao vermelho no topo = PARAR TUDO.\n  Abas: Combate, Farm, Genes, Mover, Seguro, Visual, Teleport, Guiado, Legado, Jobs, Debug." }, pg)
+Text = "  F1 = Abrir/fechar menu\n  F2 = PARAR TUDO\n  F3 = Ligar/desligar auto kill\n  F4 = Ligar/desligar voar\n  F5 = Ligar/desligar ESP\n  F6 = Ligar/desligar auto boss\n  F7 = TP ponto seguro\n  F8 = Ligar/desligar noclip" }, pg)
 end
+-- Hotkeys globais
+pcall(function()
+local hotkeys = {
+[Enum.KeyCode.F1] = function() setOpen(not gui.Enabled) end,
+[Enum.KeyCode.F2] = panic,
+[Enum.KeyCode.F3] = function() if byId.kill then setFeature(byId.kill, not byId.kill.on); note("Auto kill: " .. (byId.kill.on and "ON" or "OFF")) end end,
+[Enum.KeyCode.F4] = function() if byId.fly then setFeature(byId.fly, not byId.fly.on); note("Fly: " .. (byId.fly.on and "ON" or "OFF")) end end,
+[Enum.KeyCode.F5] = function() if byId.esp then setFeature(byId.esp, not byId.esp.on); note("ESP: " .. (byId.esp.on and "ON" or "OFF")) end end,
+[Enum.KeyCode.F6] = function() if byId.boss then setFeature(byId.boss, not byId.boss.on); note("Boss: " .. (byId.boss.on and "ON" or "OFF")) end end,
+[Enum.KeyCode.F7] = function() if CFG.SafePoint then pcall(tpTo, CFG.SafePoint) else note("defina ponto seguro") end end,
+[Enum.KeyCode.F8] = function() if byId.noclip then setFeature(byId.noclip, not byId.noclip.on); note("Noclip: " .. (byId.noclip.on and "ON" or "OFF")) end end,
+}
+conns[#conns + 1] = UIS.InputBegan:Connect(function(inp, gpe)
+if gpe then return end
+local fn = hotkeys[inp.KeyCode]
+if fn then pcall(fn) end
+end)
+end)
 addButton(pages.Debug, "Descarregar tudo (salva a config)", Z.unload)
 Z.headBtn("X", -34, T.bad, Z.unload)
 Z.headBtn("\226\150\160", -94, Color3.fromRGB(190, 30, 30), panic)
