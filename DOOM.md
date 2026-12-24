@@ -216,7 +216,7 @@ local TweenService = game:GetService("TweenService")
 local _BV = string.char(66,111,100,121,86,101,108,111,99,105,116,121)
 local _BG = string.char(66,111,100,121,71,121,114,111)
 local _BP = string.char(66,111,100,121,80,111,115,105,116,105,111,110)
-local _VIM = pcall(function() return _VIM end) and _VIM or nil
+local _VIM; do local ok, v = pcall(function() return game:GetService("VirtualInputManager") end); if ok then _VIM = v end end
 local V3one = Vector3.one
 local V3zero = Vector3.zero
 local V3new = Vector3.new
