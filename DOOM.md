@@ -689,7 +689,8 @@ local tw = TweenService:Create(r, TweenInfo.new(math.max(atkDist / (CFG.TPSpeed 
 tw:Play(); tw.Completed:Wait()
 end
 else
-r.CFrame = CFrame.lookAt(r.Position, Vector3.new(tr.Position.X, r.Position.Y, tr.Position.Z))
+-- rotate naturally via MoveTo instead of CFrame snap
+local h = hum(); if h then h:MoveTo(Vector3.new(tr.Position.X, r.Position.Y, tr.Position.Z)) end
 end
 if not ready then return end
 end
@@ -2104,7 +2105,7 @@ pcall(function() esp[p].hl:Destroy(); esp[p].bb:Destroy() end); esp[p] = nil
 end
 end
 end }
-def { id = "kill", label = "Auto kill", every = 0.15, stop = function() Z.hoverStop() end, step = function()
+def { id = "kill", label = "Auto kill", every = 0.25, stop = function() Z.hoverStop() end, step = function()
 local t = Z.pickTarget(enemies(false), CFG.Range)
 if t and CFG.BossHover and Z.Boss.id(t) then Z.hoverTarget = t
 elseif Z.hover or Z.hoverTarget then Z.hoverStop() end
@@ -5717,7 +5718,7 @@ tw2:Play(); tw2.Completed:Wait()
 elseif dist0 > 10 then
 pcall(tpTo, dest)
 else
-r.CFrame = dest * CFrame.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6)
+local h = hum(); if h then h:MoveTo(dest.Position) else r.CFrame = dest * CFrame.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6) end
 end
 note("teleportado ate " .. p.Name)
 end
