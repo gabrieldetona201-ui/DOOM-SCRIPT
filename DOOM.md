@@ -239,6 +239,7 @@ if props then for k,v in pairs(props) do i[k] = v end end
 i.Parent = parent; return i
 end
 CFG.tpS = { n = 0, skip = 0 }
+local tpToPlayer
 local function tpTo(cf)
 local r = root(); if not r then return end
 local st, now = CFG.tpS, os.clock()
@@ -1068,10 +1069,13 @@ end
 end
 end
 end
+local _BSKIP = { hospital=1, house=1, casa=1, shop=1, loja=1, tower=1, torre=1, academy=1, academia=1, dojo=1, temple=1, templo=1, market=1, mercado=1, inn=1, gate=1, portao=1, hut=1, cabana=1, tent=1, tenda=1, wall=1, muralha=1, building=1, predio=1 }
 for _, m in ipairs(Core.madaraList or {}) do
+local mn = string.lower(m.Name)
+local isBuilding = false; for bw in pairs(_BSKIP) do if string.find(mn, bw, 1, true) then isBuilding = true; break end end
 local pr = m.Parent and (root(m) or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart"))
-if pr then
-local isMadara = string.find(string.lower(m.Name), "madar", 1, true) ~= nil
+if pr and not isBuilding then
+local isMadara = string.find(mn, "madar", 1, true) ~= nil
 local k, n = Core.scanEye(m, { m })
 if k then
 out[#out + 1] = { inst = m, part = pr, kind = k, tomoe = n, show = true, extra = true,
@@ -5683,7 +5687,7 @@ addButton(pages.Teleport, "Limpar vilas fixadas", function() pinVillage(true); l
 vlist = addList(pages.Teleport)
 end
 addHeader(pages.Teleport, "Players")
-local function tpToPlayer(p)
+tpToPlayer = function(p)
 local r = root(); local t = root(p.Character)
 if not (r and t) then note("player sem personagem"); return end
 local dest = t.CFrame * CFrame.new((math.random()-0.5)*2, 0, 3 + math.random()*2)
