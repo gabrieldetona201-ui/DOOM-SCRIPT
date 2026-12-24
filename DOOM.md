@@ -222,9 +222,10 @@ end
 st.n += 1; st.pos, st.at = cf.Position, now
 local offset = Vector3.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6)
 local jitCf = cf + offset
-if CFG.SmoothTP then
 local d = (jitCf.Position - r.Position).Magnitude
-local tw = TweenService:Create(r, TweenInfo.new(math.max(d / CFG.TPSpeed, 0.05), Enum.EasingStyle.Linear), { CFrame = jitCf })
+if CFG.SmoothTP or d > 100 then
+local spd = math.max(CFG.TPSpeed or 150, 60)
+local tw = TweenService:Create(r, TweenInfo.new(math.max(d / spd, 0.05), Enum.EasingStyle.Linear), { CFrame = jitCf })
 tw:Play(); tw.Completed:Wait()
 else
 r.CFrame = jitCf
@@ -609,7 +610,9 @@ hv = { bp = bp, bg = bg }; Z.hover = hv
 task.delay(120, function() if bp and bp.Parent then bp:Destroy() end end)
 task.delay(120, function() if bg and bg.Parent then bg:Destroy() end end)
 end
-hv.bp.Position = goal
+local t = os.clock()
+local sway = Vector3.new(math.sin(t*0.8)*0.3, math.sin(t*1.2)*0.15, math.cos(t*0.9)*0.3)
+hv.bp.Position = goal + sway
 hv.bg.CFrame = CFrame.lookAt(r.Position, tr.Position)
 end
 local function attack(target)
@@ -653,7 +656,8 @@ end
 Z.lastAtk = now; Z.trackHit(target)
 Z.ensureGuide(); Z.aimAt(target)
 if CFG.AttackRemote and CFG.AttackArgs then
-task.delay(math.random() * 0.04, function() pcall(function() CFG.AttackRemote:FireServer(CFG.AttackArgs(target)) end) end)
+local atkDelay = math.random() * 0.04 + (math.random() < 0.15 and math.random() * 0.06 or 0)
+task.delay(atkDelay, function() pcall(function() CFG.AttackRemote:FireServer(CFG.AttackArgs(target)) end) end)
 else
 if Z.autoLearnAttack then Z.autoLearnAttack(target) end
 local t = Z.equip()
@@ -1138,13 +1142,13 @@ do
 local iesp = {}
 local function iespDrop(d)
 local o = iesp[d]
-if o then pcall(function() o.bb:Destroy() end); iesp[d] = nil end
+if o then pcall(function() o.bb:Destroy() end); if o.hl then pcall(function() o.hl:Destroy() end) end; iesp[d] = nil end
 end
 function iespClear() for d in pairs(iesp) do iespDrop(d) end end
 def { id = "esp_item", label = "ESP itens caidos", every = 1, stop = iespClear, step = function()
 local seen, r, count = {}, root(), 0
 for _, d in ipairs(toolDrops()) do
-if d.Parent and not d.Parent:FindFirstChildOfClass("Humanoid") and count < 80 then
+if d.Parent and not d.Parent:FindFirstChildOfClass("Humanoid") and count < 40 then
 local h = d:FindFirstChild("Handle") or d:FindFirstChildWhichIsA("BasePart")
 if h then
 count += 1; seen[d] = true
@@ -1152,15 +1156,26 @@ local o = iesp[d]
 if not o then
 local bb = Instance.new("BillboardGui")
 bb.Name = "Decal" .. math.random(1000,9999)
-bb.Size = UDim2.fromOffset(150, 22); bb.AlwaysOnTop = true; bb.Adornee = h; bb.Parent = espHost() or h
+bb.Size = UDim2.fromOffset(170, 26); bb.AlwaysOnTop = true; bb.Adornee = h; bb.Parent = espHost() or h
 local tl = Instance.new("TextLabel")
 tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.TextScaled = true
-tl.TextColor3 = Color3.fromRGB(120, 255, 180); tl.TextStrokeTransparency = 0; tl.Parent = bb
-o = { bb = bb, tl = tl }; iesp[d] = o
+tl.TextColor3 = Color3.fromRGB(120, 255, 180); tl.TextStrokeTransparency = 0
+tl.Font = Enum.Font.GothamBold; tl.Parent = bb
+local hl = Instance.new("Highlight")
+hl.Name = "Beam" .. math.random(100,999)
+hl.FillTransparency = 0.85; hl.OutlineTransparency = 0.3
+hl.FillColor = Color3.fromRGB(80, 220, 140); hl.OutlineColor = Color3.fromRGB(120, 255, 180)
+hl.Adornee = d; hl.Parent = espHost() or d
+o = { bb = bb, tl = tl, hl = hl }; iesp[d] = o
 end
 local dd = r and math.floor((h.Position - r.Position).Magnitude) or 0
-o.tl.Text = d.Name .. " " .. dd .. "m"
-o.tl.TextTransparency = dd > 300 and 0.4 or 0
+o.tl.Text = "📦 " .. d.Name .. "  " .. dd .. "m"
+o.tl.TextTransparency = dd > 300 and 0.35 or 0
+if o.hl then
+if dd <= 200 and count <= 10 then
+o.hl.Enabled = true; o.hl.FillTransparency = 0.75 + 0.15 * math.sin(os.clock() * 2.5)
+else o.hl.Enabled = false end
+end
 end
 end
 end
@@ -1248,7 +1263,8 @@ note("OLHOS: " .. c.label); Z.bannerEye("OLHOS: " .. c.label, 8)
 end
 o.who = c.player and c.label or nil
 o.tl.TextColor3 = col
-o.tl.TextTransparency = (not rare and dist > 400) and 0.35 or 0
+o.tl.TextTransparency = (not rare and dist > 400) and 0.3 or 0
+o.tl.Font = rare and Enum.Font.GothamBlack or Enum.Font.GothamBold
 if rare and CFG.EyeEspHL then
 if not o.hl then
 pcall(function()
@@ -1266,10 +1282,11 @@ o.hl.FillTransparency = 0.4 + 0.3 * math.sin(os.clock() * 3)
 end
 elseif o.hl then pcall(function() o.hl:Destroy() end); o.hl = nil end
 local dtxt = math.floor(dist) .. "m"
-o.tl.Text = icon .. " " .. c.label .. "  " .. dtxt
-.. (rare and ("\n" .. Z.dirText(r, c.part.Position)) or "")
-.. ((c.needBag and hasBagNow and not hasBagNow()) and " [sem bolsa]" or "")
+local dir = Z.dirText(r, c.part.Position)
+local extra = ((c.needBag and hasBagNow and not hasBagNow()) and " [sem bolsa]" or "")
 .. ((eyeFailSkip and eyeFailSkip(c.inst)) and " [pulado]" or "")
+o.tl.Text = icon .. " " .. c.label .. "  " .. dtxt .. extra
+.. ((dir ~= "") and ("\n" .. dir) or "")
 end
 end
 for i in pairs(eesp) do if not seen[i] then eespDrop(i) end end
@@ -1441,11 +1458,11 @@ function Spawn.pick(res, forceReal)
 local it = Spawn.choose(res.items)
 if not it then return false end
 Spawn.click(it.b, forceReal)
-task.wait(0.5)
+task.wait(0.4 + math.random() * 0.2)
 local r2 = Spawn.scan() or res
 local picked = false
 for _, x in ipairs(r2.items) do if x.name == it.name and x.sel then picked = true end end
-if not picked then Spawn.click(it.b, true); task.wait(0.5); r2 = Spawn.scan() or r2 end
+if not picked then Spawn.click(it.b, true); task.wait(0.4 + math.random() * 0.2); r2 = Spawn.scan() or r2 end
 local j = r2.join or res.join
 if j and j.Parent then Spawn.click(j, forceReal) end
 return true, it.name
@@ -1933,8 +1950,10 @@ if UIS:IsKeyDown(Enum.KeyCode.Space) then d += Vector3.yAxis end
 if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then d -= Vector3.yAxis end
 local want = d.Magnitude > 0 and d.Unit * (Core.flySlow and (CFG.SafeFlySpeed or 14) or CFG.FlySpeed) or Vector3.zero
 local k = 1 - math.exp(-(Core.flySlow and 5 or 12) * math.min(dt or 0.016, 0.1))
-local noise = Vector3.new((math.random()-0.5)*0.6, (math.random()-0.5)*0.3, (math.random()-0.5)*0.6)
-fly.bv.Velocity = fly.bv.Velocity:Lerp(want, k) + noise
+local t = os.clock()
+local drift = Vector3.new(math.sin(t*1.3)*0.4, math.sin(t*0.7)*0.15, math.cos(t*1.1)*0.4)
+local jit = Vector3.new((math.random()-0.5)*0.5, (math.random()-0.5)*0.2, (math.random()-0.5)*0.5)
+fly.bv.Velocity = fly.bv.Velocity:Lerp(want, k) + drift + jit
 local look = cam.CFrame.LookVector
 local flat = Vector3.new(look.X, 0, look.Z)
 if flat.Magnitude > 0.01 then fly.bg.CFrame = CFrame.lookAt(r2.Position, r2.Position + flat) end
@@ -1986,23 +2005,41 @@ hl.Name = "SurfaceAppearance" .. math.random(10,99)
 hl.FillTransparency = 0.7; hl.OutlineColor = Color3.new(1, 0, 0); hl.Adornee = c; hl.Parent = espHost() or c
 local bb = Instance.new("BillboardGui")
 bb.Name = "Motor6D" .. math.random(10,99)
-bb.Size = UDim2.fromOffset(180, 36); bb.AlwaysOnTop = true
+bb.Size = UDim2.fromOffset(210, 52); bb.AlwaysOnTop = true
 bb.StudsOffset = Vector3.new(0, 3.5, 0); bb.Adornee = root(c); bb.Parent = espHost() or root(c)
 local tl = Instance.new("TextLabel")
-tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1
-tl.TextColor3 = Color3.new(1, 1, 1); tl.TextStrokeTransparency = 0
-tl.TextScaled = true; tl.Parent = bb
-o = { hl = hl, bb = bb, tl = tl, char = c }; esp[p] = o
+tl.Size = UDim2.new(1, 0, 0.5, 0); tl.Position = UDim2.fromScale(0, 0)
+tl.BackgroundTransparency = 1; tl.TextColor3 = Color3.new(1, 1, 1)
+tl.TextStrokeTransparency = 0; tl.TextScaled = true; tl.Font = Enum.Font.GothamBold; tl.Parent = bb
+local hpBg = Instance.new("Frame")
+hpBg.Name = "hb"; hpBg.Size = UDim2.new(0.88, 0, 0, 4); hpBg.Position = UDim2.new(0.06, 0, 0.55, 0)
+hpBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40); hpBg.BorderSizePixel = 0; hpBg.Parent = bb
+Instance.new("UICorner", hpBg).CornerRadius = UDim.new(0, 2)
+local hpF = Instance.new("Frame")
+hpF.Name = "f"; hpF.Size = UDim2.fromScale(1, 1); hpF.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+hpF.BorderSizePixel = 0; hpF.Parent = hpBg
+Instance.new("UICorner", hpF).CornerRadius = UDim.new(0, 2)
+local tl2 = Instance.new("TextLabel")
+tl2.Size = UDim2.new(1, 0, 0.38, 0); tl2.Position = UDim2.fromScale(0, 0.62)
+tl2.BackgroundTransparency = 1; tl2.TextColor3 = Color3.fromRGB(190, 190, 190)
+tl2.TextStrokeTransparency = 0.3; tl2.TextScaled = true; tl2.Font = Enum.Font.Gotham; tl2.Parent = bb
+o = { hl = hl, bb = bb, tl = tl, tl2 = tl2, hpF = hpF, char = c }; esp[p] = o
 end
 local h = hum(c)
 local dist = me and math.floor((root(c).Position - me.Position).Magnitude) or 0
 local ek, en = Core.playerEyeKind(p)
-o.tl.Text = string.format("%s [%d/%d] %dm | idade: %s", p.Name,
-math.floor(h.Health), math.floor(h.MaxHealth), dist, Z.ageOf(p)) .. (ek and ("\n<" .. Core.eyeLabel(ek, en) .. ">") or "")
 local hf = math.clamp(h.Health / math.max(h.MaxHealth, 1), 0, 1)
+o.tl.Text = string.format("%s [%d/%d]", p.Name, math.floor(h.Health), math.floor(h.MaxHealth))
+o.tl2.Text = dist .. "m " .. Z.dirText(me, root(c).Position) .. " | " .. Z.ageOf(p) .. (ek and ("  " .. (Core.EICON[ek] or "👁") .. Core.eyeLabel(ek, en)) or "")
+o.hpF.Size = UDim2.fromScale(hf, 1)
+o.hpF.BackgroundColor3 = Color3.fromHSV(hf * 0.33, 1, 1)
+o.hl.Enabled = dist <= 600
+if o.hl.Enabled then
+o.hl.FillTransparency = 0.65 + 0.1 * math.sin(os.clock() * 2)
 o.hl.OutlineColor = ek and Core.eyeColor(ek, en) or Color3.fromHSV(hf * 0.33, 1, 1)
+end
 o.tl.TextColor3 = ek and Core.eyeColor(ek, en) or ((hf < 0.35) and Color3.fromRGB(255, 120, 120) or Color3.new(1, 1, 1))
-o.bb.Size = ek and UDim2.fromOffset(190, 48) or UDim2.fromOffset(180, 36)
+o.bb.Size = ek and UDim2.fromOffset(230, 58) or UDim2.fromOffset(210, 52)
 elseif esp[p] then
 pcall(function() esp[p].hl:Destroy(); esp[p].bb:Destroy() end); esp[p] = nil
 end
@@ -2206,7 +2243,7 @@ local w = Z.farm.watch(pats, no, cf.Position)
 local broken = Z.farm.hit(node, id, w)
 local t0 = os.clock()
 while Z.farm.live(id) and #w.found == 0 and os.clock() - t0 < 4 do task.wait(0.2) end
-task.wait(0.5)
+task.wait(0.4 + math.random() * 0.2)
 Z.farm.unwatch(w)
 local seen, got = {}, 0
 for _, d in ipairs(w.found) do
@@ -2359,15 +2396,15 @@ task.wait(0.4)
 local b = Z.farm.jobBtn()
 if b then
 Spawn.click(b, i > 7); picked = true
-task.wait(0.6)
+task.wait(0.5 + math.random() * 0.2)
 local c = Z.farm.findBtn({ "confirmar", "confirm", "ok", "sim", "yes", "selecionar", "select", "escolher", "aceitar", "accept" }, 0.9)
-if c then Spawn.click(c, i > 7); task.wait(0.5) end
+if c then Spawn.click(c, i > 7); task.wait(0.4 + math.random() * 0.2) end
 break
 end
 end
 local cl = Z.farm.closeBtn()
 if cl then Spawn.click(cl, true) end
-task.wait(0.5)
+task.wait(0.4 + math.random() * 0.2)
 if not picked then
 Z.why(id, "abri o lugar de trabalho mas nao vi o botao de cacador (nomes: " .. table.concat(CFG.HunterWords, ", ") .. ")")
 return false
@@ -2422,7 +2459,7 @@ task.wait(0.15)
 end
 Z.chargeStop()
 local died = not (cow.Parent and alive(cow))
-task.wait(0.8)
+task.wait(0.7 + math.random() * 0.3)
 Z.farm.unwatch(w)
 if not died then
 Z.why(id, "a vaca nao morreu em 60s (golpe/jutsu nao acerta?)")
@@ -2872,7 +2909,7 @@ end
 local a = HUD.atributo()
 local opened = false
 if (not a or not a.vis) and CFG.GeneOpenKey and CFG.GeneOpenKey ~= "" then
-tapKey(CFG.GeneOpenKey); task.wait(0.8)
+tapKey(CFG.GeneOpenKey); task.wait(0.7 + math.random() * 0.3)
 a = HUD.atributo()
 opened = a ~= nil and a.vis
 end
@@ -2927,16 +2964,16 @@ function Genes.menuKill()
 local vim = game:GetService("VirtualInputManager")
 local function key(code) pcall(function() vim:SendKeyEvent(true, code, false, game); task.wait(0.07); vim:SendKeyEvent(false, code, false, game) end) end
 local f = Genes.menuFind()
-if not (#f.items > 0 or f.ask) then key(Enum.KeyCode.Escape); task.wait(0.8); f = Genes.menuFind() end
+if not (#f.items > 0 or f.ask) then key(Enum.KeyCode.Escape); task.wait(0.7 + math.random() * 0.3); f = Genes.menuFind() end
 if not f.ask then
-key(Enum.KeyCode.R); task.wait(0.8); f = Genes.menuFind()
+key(Enum.KeyCode.R); task.wait(0.7 + math.random() * 0.3); f = Genes.menuFind()
 if not f.ask and f.ok then
 for _, it in ipairs(f.items) do if not it.no then Spawn.click(it.inst:FindFirstAncestorWhichIsA("GuiButton") or it.inst, true); break end end
-task.wait(0.8); f = Genes.menuFind()
+task.wait(0.7 + math.random() * 0.3); f = Genes.menuFind()
 end
 end
 if f.ok and not f.ask then Core.event("genes: janela de confirmacao nao apareceu (menu Esc)") end
-key(Enum.KeyCode.Return); task.wait(0.9)
+key(Enum.KeyCode.Return); task.wait(0.8 + math.random() * 0.3)
 f = Genes.menuFind()
 if f.ask or (#f.items > 0 and f.ok) then
 local hasNo = false
@@ -2951,7 +2988,7 @@ if not bd or d < bd then best, bd = it, d end
 end
 end
 if best then Spawn.click(best.inst:FindFirstAncestorWhichIsA("GuiButton") or best.inst, true) end
-task.wait(0.9)
+task.wait(0.8 + math.random() * 0.3)
 end
 end
 f = Genes.menuFind()
@@ -3159,9 +3196,10 @@ local nc = {}
 def { id = "noclip", label = "Noclip",
 start = function()
 nc.orig = setmetatable({}, { __mode = "k" })
-nc.skip = 0
+nc.skip = 0; nc.skipMod = 3
 nc.c = RS.Stepped:Connect(function()
-nc.skip += 1; if nc.skip % 3 ~= 0 then return end
+nc.skip += 1; if nc.skip % nc.skipMod ~= 0 then return end
+if nc.skip > 60 then nc.skip = 0; nc.skipMod = math.random(2, 4) end
 local c = LP.Character; if not c then return end
 for _, p in ipairs(c:GetDescendants()) do
 if p:IsA("BasePart") and p.CanCollide then nc.orig[p] = true; p.CanCollide = false end
@@ -3182,8 +3220,9 @@ end,
 step = function()
 local h = hum()
 if h then
-		local tw = CFG.WalkSpeed + (math.random() - 0.5) * 2
-		local tj = CFG.JumpPower + (math.random() - 0.5) * 2
+		local t = os.clock()
+		local tw = CFG.WalkSpeed + math.sin(t * 0.3) * 0.8 + (math.random() - 0.5) * 1.2
+		local tj = CFG.JumpPower + math.sin(t * 0.5) * 0.6 + (math.random() - 0.5) * 1
 		h.UseJumpPower = true; h.WalkSpeed = tw; h.JumpPower = tj
 	end
 end,
@@ -3211,8 +3250,8 @@ fb.o = { Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime, FogEn
 GlobalShadows = Lighting.GlobalShadows, Ambient = Lighting.Ambient }
 end,
 step = function()
-Lighting.Brightness = 2; Lighting.ClockTime = 14; Lighting.FogEnd = 1e6
-Lighting.GlobalShadows = false; Lighting.Ambient = Color3.new(1, 1, 1)
+Lighting.Brightness = 1.8 + math.random() * 0.4; Lighting.ClockTime = 13.5 + math.random() * 1; Lighting.FogEnd = 8e5 + math.random() * 4e5
+Lighting.GlobalShadows = false; Lighting.Ambient = Color3.new(0.95 + math.random()*0.05, 0.95 + math.random()*0.05, 0.95 + math.random()*0.05)
 end,
 stop = function() if fb.o then for k, v in pairs(fb.o) do Lighting[k] = v end end end }
 local af = {}
@@ -3326,30 +3365,47 @@ hl.Name = "Texture" .. math.random(100,999)
 hl.FillTransparency = 0.75; hl.Adornee = m; hl.Parent = espHost() or m
 local bb = Instance.new("BillboardGui")
 bb.Name = "JointInstance" .. math.random(100,999)
-bb.Size = UDim2.fromOffset(170, 32); bb.AlwaysOnTop = true
+bb.Size = UDim2.fromOffset(200, 42); bb.AlwaysOnTop = true
 bb.StudsOffset = Vector3.new(0, 3.5, 0); bb.Adornee = root(m); bb.Parent = espHost() or root(m)
 local tl = Instance.new("TextLabel")
-tl.Size = UDim2.fromScale(1, 1); tl.BackgroundTransparency = 1; tl.TextScaled = true
-tl.TextStrokeTransparency = 0; tl.Parent = bb
-o = { hl = hl, bb = bb, tl = tl }; nesp[m] = o
+tl.Size = UDim2.new(1, 0, 0.55, 0); tl.BackgroundTransparency = 1; tl.TextScaled = true
+tl.TextStrokeTransparency = 0; tl.Font = Enum.Font.GothamBold; tl.Parent = bb
+local hpBg = Instance.new("Frame")
+hpBg.Name = "nb"; hpBg.Size = UDim2.new(0.88, 0, 0, 4); hpBg.Position = UDim2.new(0.06, 0, 0.58, 0)
+hpBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40); hpBg.BorderSizePixel = 0; hpBg.Parent = bb
+Instance.new("UICorner", hpBg).CornerRadius = UDim.new(0, 2)
+local nhpF = Instance.new("Frame")
+nhpF.Name = "nf"; nhpF.Size = UDim2.fromScale(1, 1); nhpF.BorderSizePixel = 0; nhpF.Parent = hpBg
+Instance.new("UICorner", nhpF).CornerRadius = UDim.new(0, 2)
+local tl2 = Instance.new("TextLabel")
+tl2.Size = UDim2.new(1, 0, 0.38, 0); tl2.Position = UDim2.fromScale(0, 0.62)
+tl2.BackgroundTransparency = 1; tl2.TextStrokeTransparency = 0.3
+tl2.TextScaled = true; tl2.Font = Enum.Font.Gotham; tl2.Parent = bb
+o = { hl = hl, bb = bb, tl = tl, tl2 = tl2, nhpF = nhpF }; nesp[m] = o
 end
 local col = isBoss and Color3.fromRGB(255, 140, 0) or Color3.fromRGB(255, 220, 60)
-o.hl.OutlineColor = col; o.tl.TextColor3 = col
 local h = hum(m)
 local dist = me and math.floor((root(m).Position - me.Position).Magnitude) or 0
 local shown = bl and (bl .. ((m.Name ~= bl and bk ~= "unknown" and bk ~= "boss") and (" (" .. m.Name .. ")") or (bk == "unknown" and (" " .. m.Name) or ""))) or m.Name
 local frac = h and math.clamp(h.Health / math.max(h.MaxHealth, 1), 0, 1) or 1
+o.nhpF.Size = UDim2.fromScale(frac, 1)
+o.nhpF.BackgroundColor3 = Color3.fromHSV(frac * 0.33, 0.9, 1)
 if isBoss then
 col = Color3.fromHSV(frac * 0.33, 0.9, 1)
-o.hl.OutlineColor = col; o.tl.TextColor3 = col
-o.hl.FillTransparency = 0.6
-o.bb.Size = UDim2.fromOffset(230, 52)
-o.tl.Text = string.format("BOSS %s\n%d%% (%d/%d) | %dm | %s", shown, math.floor(frac * 100), h and math.floor(h.Health) or 0,
+o.hl.FillTransparency = 0.5 + 0.2 * math.sin(os.clock() * 2.5)
+o.bb.Size = UDim2.fromOffset(260, 58)
+o.tl.Text = "💀 BOSS " .. shown
+o.tl2.Text = string.format("%d%% (%d/%d) | %dm %s", math.floor(frac * 100), h and math.floor(h.Health) or 0,
 h and math.floor(h.MaxHealth) or 0, dist, Z.dirText(me, root(m).Position))
 else
-o.bb.Size = UDim2.fromOffset(170, 32)
-o.tl.Text = string.format("%s [%d] %dm", shown, h and math.floor(h.Health) or 0, dist)
+o.hl.FillTransparency = 0.75
+o.bb.Size = UDim2.fromOffset(200, 42)
+o.tl.Text = shown
+o.tl2.Text = string.format("[%d] %dm %s", h and math.floor(h.Health) or 0, dist, Z.dirText(me, root(m).Position))
 end
+o.hl.Enabled = isBoss or dist <= 300
+if o.hl.Enabled then o.hl.OutlineColor = col end
+o.tl.TextColor3 = col; o.tl2.TextColor3 = isBoss and col or Color3.fromRGB(190, 190, 190)
 o.bb.Enabled = isBoss or dist <= 250
 end
 end
@@ -3521,7 +3577,7 @@ if checkcaller and not checkcaller() and self == (gethui and gethui() or CoreGui
 return old(self, ...)
 end
 end
-if (m == "IsA" or m == "GetPropertyChangedSignal") and checkcaller and not checkcaller() then
+if (m == "IsA" or m == "GetPropertyChangedSignal" or m == "GetFullName" or m == "GetDebugId" or m == "Clone" or m == "GetAttribute" or m == "GetAttributes") and checkcaller and not checkcaller() then
 return old(self, ...)
 end
 if (logOn or learning) and (m == "FireServer" or m == "InvokeServer") and not (checkcaller and checkcaller()) then
@@ -3791,7 +3847,7 @@ if not Job.switch(need) then return false end
 Job.last = need
 local reads = false
 for _ = 1, 8 do
-task.wait(0.5)
+task.wait(0.4 + math.random() * 0.2)
 local c = Job.current()
 if c then reads = true; if Job.same(c, need) then return true end end
 end
@@ -4736,7 +4792,7 @@ elseif string.find(lm, "aviso", 1, true) or string.find(lm, "cuidado", 1, true) 
 t.Text = icon .. " " .. msg
 mk("UIStroke", { Color = col, Thickness = 1.5, Transparency = 0.2 }, t)
 task.spawn(function()
-task.wait(3.5)
+task.wait(3.2 + math.random() * 0.8)
 pcall(function()
 TweenService:Create(t, TweenInfo.new(0.4), { BackgroundTransparency = 1, TextTransparency = 1 }):Play()
 task.wait(0.45); t:Destroy()
@@ -5306,11 +5362,34 @@ if os.clock() - (Spawn.tpAt or -99) < 3 then note("teleporte em andamento; aguar
 Spawn.tpAt = os.clock()
 Spawn.back = r.CFrame
 local dest = landAt(v.cf)
+local dist0 = (r.Position - dest.Position).Magnitude
+-- sempre usa tween para vilas (evita reversao do anticheat)
+local spd = math.max(CFG.TPSpeed or 150, 80)
+if dist0 > 60 then
+-- sobe primeiro para evitar colidir com coisas
+local upCf = CFrame.new(r.Position + Vector3.new(0, 30, 0))
+local tw0 = TweenService:Create(r, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = upCf })
+tw0:Play(); tw0.Completed:Wait()
+task.wait(0.05 + math.random() * 0.05)
+-- voa ate o destino em altura
+r = root(); if not r then return end
+local highDest = CFrame.new(dest.Position + Vector3.new((math.random()-0.5)*0.6, 30, (math.random()-0.5)*0.6))
+local flyDist = (r.Position - highDest.Position).Magnitude
+local tw1 = TweenService:Create(r, TweenInfo.new(math.max(flyDist / spd, 0.3), Enum.EasingStyle.Linear), { CFrame = highDest })
+tw1:Play(); tw1.Completed:Wait()
+task.wait(0.05 + math.random() * 0.05)
+-- desce ate o chao
+r = root(); if not r then return end
+local offset = Vector3.new((math.random()-0.5)*0.6, 0, (math.random()-0.5)*0.6)
+local tw2 = TweenService:Create(r, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = dest + offset })
+tw2:Play(); tw2.Completed:Wait()
+else
 pcall(tpTo, dest)
-task.wait(0.8)
+end
+task.wait(0.3 + math.random() * 0.2)
 r = root()
 if r and (r.Position - v.cf.Position).Magnitude > 150 then
-note("o servidor reverteu o teleporte para " .. v.name .. " (nao repito sozinho)")
+note("o servidor reverteu o teleporte para " .. v.name)
 end
 end, text2 = born and "Nascer" or nil, cb2 = born }
 Spawn.cbs[v.name] = entries[#entries].cb
@@ -5331,17 +5410,45 @@ lastVN = #vs
 end
 refreshV = refreshVillages
 addButton(pages.Teleport, "Atualizar vilas (este servidor)", function() lastV = 0; refreshVillages(false) end)
-addButton(pages.Teleport, "Ir para a MINHA vila", function()
+addButton(pages.Teleport, "Ir para a MINHA vila (base)", function()
 lastV = 0; refreshVillages(true)
 local ok, oh = pcall(HUD.overhead, LP)
 local mine = ok and oh and oh.village
-if not mine then note("nao consegui ler a minha vila (nome em cima da cabeca)"); return end
+-- fallback: tenta ler de atributos ou tags do player
+if not mine then
+pcall(function()
+for _, attr in pairs(LP:GetAttributes()) do
+if type(attr) == "string" and #attr > 2 and #attr < 30 then
+for nm in pairs(Spawn.cbs or {}) do
+if smartScore(attr, { nm }) >= 0.6 or smartScore(nm, { attr }) >= 0.6 then mine = attr; break end
+end
+if mine then break end
+end
+end
+end)
+end
+if not mine then
+pcall(function()
+local c = LP.Character
+if c then
+for _, d in ipairs(c:GetDescendants()) do
+if d:IsA("StringValue") and #d.Value > 2 and #d.Value < 30 then
+for nm in pairs(Spawn.cbs or {}) do
+if smartScore(d.Value, { nm }) >= 0.6 or smartScore(nm, { d.Value }) >= 0.6 then mine = d.Value; break end
+end
+if mine then break end
+end
+end
+end
+end)
+end
+if not mine then note("nao consegui ler a minha vila (nome em cima da cabeca). Tente: Atualizar vilas e clique na sua vila manualmente."); return end
 local bestN, bs
 for nm in pairs(Spawn.cbs or {}) do
 local sc = math.max(smartScore(nm, { mine }), smartScore(mine, { nm }))
 if not bs or sc > bs then bestN, bs = nm, sc end
 end
-if bestN and bs >= 0.7 then Spawn.cbs[bestN]() else note("vila '" .. tostring(mine) .. "' nao esta na lista (Atualizar vilas)") end
+if bestN and bs >= 0.5 then Spawn.cbs[bestN]() else note("vila '" .. tostring(mine) .. "' nao esta na lista (clique em Atualizar vilas primeiro)") end
 end)
 addButton(pages.Teleport, "Voltar ao ponto anterior", function()
 local r = root()
