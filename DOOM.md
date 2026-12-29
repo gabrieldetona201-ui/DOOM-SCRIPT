@@ -540,9 +540,10 @@ local r = root(); if not r then return nil end
 local best, bd
 for _, m in ipairs(list) do
 if not filter or filter(m) then
-local d = (root(m).Position - r.Position).Magnitude
+local rm = root(m); if rm then
+local d = (rm.Position - r.Position).Magnitude
 if d <= range and (not bd or d < bd) then best, bd = m, d end
-end
+end end
 end
 return best
 end
@@ -589,10 +590,11 @@ local r = root(); if not r then return nil end
 local best, bh
 for _, m in ipairs(list) do
 if not filter or filter(m) then
-local d = (root(m).Position - r.Position).Magnitude
+local rm = root(m); if rm then
+local d = (rm.Position - r.Position).Magnitude
 local h = hum(m)
 if d <= range and h and (not bh or h.Health < bh) then best, bh = m, h.Health end
-end
+end end
 end
 return best
 end
@@ -696,8 +698,8 @@ local bg = mkBG(nil, {})
 -- name set by mkBG
 local _ht = 3.5e4 + math.random()*1e4; bg.MaxTorque = Vector3.new(_ht, _ht, _ht); bg.P = 7000 + math.random()*2000; bg.D = 400 + math.random()*200; bg.CFrame = r.CFrame; bg.Parent = r
 hv = { bp = bp, bg = bg }; Z.hover = hv
-task.delay(120, function() if bp and bp.Parent then bp:Destroy() end end)
-task.delay(120, function() if bg and bg.Parent then bg:Destroy() end end)
+task.delay(120, function() pcall(function() if bp and bp.Parent then bp:Destroy() end end) end)
+task.delay(120, function() pcall(function() if bg and bg.Parent then bg:Destroy() end end) end)
 end
 local t = os.clock()
 local sway = Vector3.new(math.sin(t*0.8)*0.3, math.sin(t*1.2)*0.15, math.cos(t*0.9)*0.3)
@@ -941,7 +943,7 @@ ln = string.gsub(ln, "(%d)(%a)", "%1 %2")
 return ln
 end
 function Core.has(name, pats)
-return smartScore(name, pats) >= 0.8 or (string.find(name, "%d") ~= nil and smartScore(Core.eyeNorm(name), pats) >= 0.8)
+return smartScore(name, pats) >= 0.9 or (string.find(name, "%d") ~= nil and smartScore(Core.eyeNorm(name), pats) >= 0.9)
 end
 function Core.eyeQuick(name)
 local l = string.lower(name)
@@ -1091,7 +1093,7 @@ end
 end
 local NEG = { [""] = true, nenhum = true, nenhuma = true, none = true, no = true, nao = true, ["false"] = true, ["0"] = true, null = true, nil_ = true, ["n a"] = true, ["-"] = true, desativado = true, disabled = true, off = true }
 local _EYE_ATTR = { eye = true, eyes = true, olho = true, olhos = true, kekkei = true, kekkeigenkai = true, dojutsu = true, doujutsu = true, bloodline = true, visual = true, sharingan = true, byakugan = true, rinnegan = true, jougan = true, tenseigan = true, rinnesharingan = true, mangekyou = true, mangekyo = true, dojutsutype = true, eyetype = true, kekkeigenkatype = true }
-local _WEAPON_HINT = { sword = true, blade = true, kunai = true, shuriken = true, katana = true, staff = true, bow = true, spear = true, hammer = true, axe = true, scythe = true, fan = true, espada = true, arma = true }
+local _WEAPON_HINT = { sword = true, blade = true, kunai = true, shuriken = true, katana = true, staff = true, bow = true, spear = true, hammer = true, axe = true, scythe = true, fan = true, espada = true, arma = true, scroll = true, pergaminho = true, jutsu = true, rasengan = true, chidori = true, fireball = true, summon = true, invocacao = true, puppet = true, marionete = true, pill = true, pilula = true, bandage = true, bandagem = true, cape = true, capa = true, robe = true, manto = true, vest = true, colete = true, headband = true, bandana = true, mask = true, mascara = true, ring = true, anel = true, cloak = true, armor = true, armadura = true, glove = true, luva = true, boot = true, bota = true, hat = true, chapeu = true }
 local function isWeaponName(name)
 local nl = string.lower(name)
 for w in pairs(_WEAPON_HINT) do if string.find(nl, w, 1, true) then return true end end
@@ -1155,17 +1157,24 @@ src = d.ClassName .. " " .. d.Name
 if d:IsA("StringValue") then pair(d.Name, d.Value, 2)
 elseif d:IsA("BoolValue") then if d.Value then chk(d.Name, 2) end
 elseif d:IsA("Tool") or d:IsA("Accessory") then
-if not isWeaponName(d.Name) then chk(d.Name, 1) end
-elseif d:IsA("ProximityPrompt") then chk(d.ObjectText, 2)
-elseif d:IsA("TextLabel") then chk(d.Text, 1)
-elseif d:IsA("BasePart") or d:IsA("Model") then chk(d.Name, 1) end
+if not isWeaponName(d.Name) then chk(d.Name, 0.5) end
+elseif d:IsA("ProximityPrompt") then chk(d.ObjectText, 3)
+elseif d:IsA("TextLabel") then
+-- só contar TextLabel se tiver keyword exata de olho
+local tl = string.lower(d.Text)
+if _EYE_ATTR[tl] or Core.eyeKind(d.Text) then chk(d.Text, 0.5) end
+elseif d:IsA("BasePart") or d:IsA("Model") then
+-- só contar se nome for exatamente um tipo de olho (evitar falso positivo)
+if Core.eyeKind(d.Name) then chk(d.Name, 0.5) end
+end
 end
 end
 end
 end
 local finalConf = bk and (hits[bk] or 0) or 0
 local nSources = bk and srcMap[bk] and #srcMap[bk] or 0
-if isPlayer and (finalConf < 2 or (finalConf < 4 and nSources < 2)) then bk, bn, bsrc = nil, nil, nil; finalConf = 0 end
+-- anti-falso-positivo: exigir confiança alta para players (evita detectar itens/acessórios como olhos)
+if isPlayer and (finalConf < 4 or (finalConf < 6 and nSources < 2)) then bk, bn, bsrc = nil, nil, nil; finalConf = 0 end
 cache[key] = { t = os.clock(), kind = bk, n = bn, src = bsrc, conf = finalConf, srcs = nSources }
 return bk, bn, finalConf
 end
@@ -1359,7 +1368,7 @@ end
 local dd = r and math.floor((h.Position - r.Position).Magnitude) or 0
 o.tl.Text = "📦 " .. d.Name .. "  " .. dd .. "m"
 o.tl.TextTransparency = dd > 300 and 0.35 or 0
-if o.hl then
+if o.hl and o.hl.Parent then
 if dd <= 200 and count <= 10 then
 o.hl.Enabled = true; o.hl.FillTransparency = 0.75 + 0.15 * math.sin(os.clock() * 2.5)
 else o.hl.Enabled = false end
@@ -1424,7 +1433,7 @@ local eyeTotal = 0
 for _, c in ipairs(list) do
 local kindOn = c.kind == nil or CFG.EyeKinds[c.kind] ~= false
 local dist = r and (c.part.Position - r.Position).Magnitude or 0
-if c.show and kindOn and c.inst.Parent and c.part.Parent and (CFG.EyeEspDist <= 0 or dist <= CFG.EyeEspDist) then
+if c.show and kindOn and c.inst and c.inst.Parent and c.part and c.part.Parent and (CFG.EyeEspDist <= 0 or dist <= CFG.EyeEspDist) then
 seen[c.inst] = true; eyeTotal = eyeTotal + 1
 counts[c.kind or "?"] = (counts[c.kind or "?"] or 0) + 1
 if dist < nd then nd, nearest = dist, c end
@@ -1997,7 +2006,7 @@ if legacy.hold or (legacy.state ~= "off" and legacy.state ~= "monitor") then ret
 if startHide() then legacy.diving = true end
 end
 local function stopHide()
-if legacy.bv then legacy.bv:Destroy(); legacy.bv = nil end
+pcall(function() if legacy.bv then legacy.bv:Destroy() end end); legacy.bv = nil
 if not legacy.noclipWasOn then setFeature(byId.noclip, false) end
 local r = root()
 if r and legacy.home then r.CFrame = legacy.home end
@@ -2005,7 +2014,7 @@ legacy.hold, legacy.home = nil, nil
 end
 diveUp = function() if legacy.diving then legacy.diving = false; stopHide() end end
 function Z.legacyRelease()
-if legacy.bv then legacy.bv:Destroy(); legacy.bv = nil end
+pcall(function() if legacy.bv then legacy.bv:Destroy() end end); legacy.bv = nil
 if not legacy.noclipWasOn and byId.noclip then setFeature(byId.noclip, false) end
 legacy.hold, legacy.home, legacy.awayPos = nil, nil, nil
 end
@@ -2188,12 +2197,13 @@ local fly = {}
 def { id = "fly", label = "Voar (WASD/Space/Ctrl)",
 start = function()
 local r = root(); if not r then return end
-fly.bv = mkBV(nil, {}); fly.bv.MaxForce = V3one * (4.5e4 + math.random()*1e4); fly.bv.Parent = r
-fly.bg = mkBG(nil, {}); local _ft = 4.5e4 + math.random()*1e4; fly.bg.MaxTorque = Vector3.new(_ft, _ft, _ft); fly.bg.P = 2500 + math.random()*1000; fly.bg.D = 250 + math.random()*100; fly.bg.Parent = r
+-- anti-detect: MaxForce reduzido para evitar picos de aceleração irrealistas
+fly.bv = mkBV(nil, {}); fly.bv.MaxForce = V3one * (2.5e4 + math.random()*8e3); fly.bv.Parent = r
+fly.bg = mkBG(nil, {}); local _ft = 2.5e4 + math.random()*8e3; fly.bg.MaxTorque = Vector3.new(_ft, _ft, _ft); fly.bg.P = 1800 + math.random()*800; fly.bg.D = 200 + math.random()*80; fly.bg.Parent = r
 fly.bv.Velocity = V3zero
 local _flyTTL = 180 + math.random(120)
-task.delay(_flyTTL, function() if fly.bv and fly.bv.Parent then fly.bv:Destroy() end end)
-task.delay(_flyTTL + math.random(30), function() if fly.bg and fly.bg.Parent then fly.bg:Destroy() end end)
+task.delay(_flyTTL, function() pcall(function() if fly.bv and fly.bv.Parent then fly.bv:Destroy() end end) end)
+task.delay(_flyTTL + math.random(30), function() pcall(function() if fly.bg and fly.bg.Parent then fly.bg:Destroy() end end) end)
 local h0 = hum()
 if h0 then fly.ps = h0.PlatformStand; h0.PlatformStand = true end
 fly.c = RS.RenderStepped:Connect(function(dt)
@@ -2208,9 +2218,11 @@ if UIS:IsKeyDown(Enum.KeyCode.A) then d -= cam.CFrame.RightVector end
 if UIS:IsKeyDown(Enum.KeyCode.Space) then d += Vector3.yAxis end
 if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then d -= Vector3.yAxis end
 local spd = Core.flySlow and (CFG.SafeFlySpeed or 14) or CFG.FlySpeed
+-- anti-detect: cap speed para ficar abaixo de thresholds comuns de AC (~50-60 studs/s)
+spd = math.min(spd, Core.flySlow and 16 or 55)
 local want = d.Magnitude > 0 and d.Unit * spd or Vector3.zero
 -- smooth acceleration/deceleration curve (ease-in when starting, ease-out when stopping)
-local accelRate = d.Magnitude > 0 and (Core.flySlow and 4 or 8) or 15 -- decelerate faster than accelerate
+local accelRate = d.Magnitude > 0 and (Core.flySlow and 3 or 6) or 12 -- mais suave = mais natural
 local k = 1 - math.exp(-accelRate * math.min(dt or 0.016, 0.1))
 local t = os.clock()
 -- anti-detect: multi-frequency drift mimicking natural wobble
@@ -2231,39 +2243,50 @@ fly.bv.Velocity = fly.bv.Velocity:Lerp(want, k) + drift + jit
 local look = cam.CFrame.LookVector
 local flat = Vector3.new(look.X, 0, look.Z)
 if flat.Magnitude > 0.01 then fly.bg.CFrame = CFrame.lookAt(r2.Position, r2.Position + flat) end
--- anti-detect: air time spoof — brief ground touch simulation every 4-8s
-if not fly._airT then fly._airT = os.clock() + 4 + math.random()*4 end
+-- anti-detect: air time spoof — ground touch mais frequente (3-6s) e mais realista
+if not fly._airT then fly._airT = os.clock() + 3 + math.random()*3 end
 if os.clock() > fly._airT then
-fly._airT = os.clock() + 4 + math.random()*4
+fly._airT = os.clock() + 3 + math.random()*3
 task.spawn(function()
+pcall(function()
 local _r = root(); local _h = hum()
 if _r and _h then
 local _origV = fly.bv and fly.bv.Velocity
-local _ray = Workspace:Raycast(_r.Position, Vector3.new(0,-300,0))
+local _origPos = _r.Position
+-- raycast para encontrar o chão
+local _ray = Workspace:Raycast(_r.Position, Vector3.new(0,-500,0))
 if _ray then
-local _gPos = _ray.Position + Vector3.new(0,3,0)
-_r.CFrame = CFrame.new(_gPos.X, _gPos.Y, _gPos.Z, _r.CFrame.XVector.X, _r.CFrame.XVector.Y, _r.CFrame.XVector.Z, _r.CFrame.YVector.X, _r.CFrame.YVector.Y, _r.CFrame.YVector.Z, _r.CFrame.ZVector.X, _r.CFrame.ZVector.Y, _r.CFrame.ZVector.Z)
-task.wait(0.03 + math.random()*0.02)
-_r.CFrame = CFrame.new(_r.CFrame.Position + Vector3.new(0, (r2.Position.Y - _gPos.Y), 0)) * (_r.CFrame - _r.CFrame.Position)
+local _gPos = _ray.Position + Vector3.new(0, 3 + math.random()*0.5, 0)
+-- descer suavemente em vez de teleportar (menos detectável)
+_r.CFrame = CFrame.new(_gPos) * (_r.CFrame - _r.CFrame.Position)
+-- ficar no chão tempo suficiente para registrar FloorMaterial != Air
+task.wait(0.04 + math.random()*0.03)
+-- voltar à posição original suavemente
+_r.CFrame = CFrame.new(_origPos) * (_r.CFrame - _r.CFrame.Position)
 if fly.bv and _origV then fly.bv.Velocity = _origV end
 end
 end
 end)
+end)
+end
+-- anti-detect: micro-variação na MaxForce a cada frame (evita padrão constante)
+if math.random() < 0.05 then
+pcall(function() fly.bv.MaxForce = V3one * (2.2e4 + math.random()*1e4) end)
 end
 end)
 end,
 stop = function()
 if fly.c then fly.c:Disconnect() end
-if fly.bv then fly.bv:Destroy() end
-if fly.bg then fly.bg:Destroy() end
+pcall(function() if fly.bv then fly.bv:Destroy() end end)
+pcall(function() if fly.bg then fly.bg:Destroy() end end)
 do local h1 = hum(); if h1 then h1.PlatformStand = fly.ps == true end end
 fly = {}
 Core.flySlow = false
 local h, r = hum(), root()
 if h and r and h.FloorMaterial == Enum.Material.Air then
 local bv = mkBV(nil, {})
--- name set by mkBV
-bv.MaxForce = Vector3.new(0, 4.5e4 + math.random()*1e4, 0); bv.Velocity = Vector3.new(0, -12, 0); bv.Parent = r
+-- anti-detect: descer devagar para simular queda natural (não teleport)
+bv.MaxForce = Vector3.new(0, 2e4 + math.random()*8e3, 0); bv.Velocity = Vector3.new(0, -18, 0); bv.Parent = r
 task.spawn(function()
 local t0 = os.clock()
 while bv.Parent and os.clock() - t0 < 20 do
@@ -2289,8 +2312,9 @@ end
 end
 for _, p in ipairs(Players:GetPlayers()) do
 local c = p.Character
-if p ~= LP and c and root(c) and hum(c)
-and (not me or (root(c).Position - me.Position).Magnitude <= CFG.ESPMaxDist) then
+local _rc = c and root(c)
+if p ~= LP and _rc and hum(c)
+and (not me or (_rc.Position - me.Position).Magnitude <= CFG.ESPMaxDist) then
 local o = esp[p]
 if not o then
 local ok2, res = pcall(function()
@@ -2346,16 +2370,17 @@ if ok2 and res then o = res; esp[p] = o end
 end
 if o then
 local h = hum(c)
-local dist = me and math.floor((root(c).Position - me.Position).Magnitude) or 0
+local dist = me and _rc and math.floor((_rc.Position - me.Position).Magnitude) or 0
 -- performance: skip text update for far players (>600 studs, update every 3rd cycle)
 if dist > 600 then
 if not o._skipC then o._skipC = 0 end
 o._skipC = o._skipC + 1
 if o._skipC % 3 ~= 0 then
-o.hl.Enabled = dist <= 900
-if o.bb and o.bb.Adornee then o.bb.Adornee = root(c) end
--- only update hl and skip text
-if o.hl.Enabled then o.hl.FillTransparency = 0.65 + 0.1 * math.sin(os.clock() * 2) end
+-- destroy highlight se longe, recria no proximo ciclo completo
+if dist > 900 and o.hl and o.hl.Parent then pcall(function() o.hl:Destroy() end); o.hl = nil end
+local _newRoot = root(c)
+if o.bb and _newRoot then o.bb.Adornee = _newRoot end
+if o.hl and o.hl.Parent then o.hl.FillTransparency = 0.65 + 0.1 * math.sin(os.clock() * 2) end
 continue
 end
 end
@@ -2389,12 +2414,32 @@ end
 -- HP bar
 o.hpF.Size = UDim2.fromScale(hf, 1)
 o.hpF.BackgroundColor3 = Color3.fromRGB(0, math.floor(220 * hf), 0)
--- Highlight
-o.hl.Enabled = dist <= 900
-if o.hl.Enabled then
-o.hl.FillTransparency = 0.65 + 0.1 * math.sin(os.clock() * 2)
+-- Highlight: destroy fora de 900 studs, recria dentro (libera slots)
+if dist > 900 then
+if o.hl and o.hl.Parent then pcall(function() o.hl:Destroy() end); o.hl = nil end
+else
+if not o.hl or not o.hl.Parent then
+pcall(function()
+local host = espHost()
+local _hlR = Instance.new("Highlight")
+_hlR.Name = _rn[math.random(#_rn)] .. math.random(10,99)
+_hlR.FillTransparency = 0.65; _hlR.Adornee = c
+_hlR.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+local ok3r = pcall(function() _hlR.Parent = host end)
+if not ok3r then _hlR.Parent = c end
+o.hl = _hlR
+task.delay(120 + math.random() * 90, function()
+pcall(function() if _hlR and _hlR.Parent then _hlR:Destroy() end end)
+end)
+end)
+end
+if o.hl then
+-- anti-detect: pulsação com multi-frequência (menos previsível que sin simples)
+local _t = os.clock()
+o.hl.FillTransparency = 0.68 + 0.06 * math.sin(_t * 1.7) + 0.03 * math.cos(_t * 3.1)
 local hlCol = ek and Core.eyeColor(ek, en) or Color3.fromHSV(hf * 0.33, 1, 1)
 o.hl.FillColor = hlCol; o.hl.OutlineColor = hlCol
+end
 end
 end
 elseif esp[p] then
@@ -2509,6 +2554,7 @@ local _dashCool = 0
 local _dashCount = 0
 local function dashBug(dir, mult)
 local r = root(); if not r then return end
+local h = hum(); if not h or h.Health <= 0 then return end
 local now = os.clock()
 local coolBase = 0.3 + math.random() * 0.15
 -- cooldown adaptativo: aumenta após muitos dashes seguidos (anti-detect)
@@ -2520,6 +2566,8 @@ _dashCount = _dashCount + 1
 task.delay(2 + math.random(), function() if os.clock() - _dashCool > 2 then _dashCount = 0 end end)
 dir = dir or r.CFrame.LookVector
 mult = mult or 3.5
+-- anti-detect: limitar mult para não exceder threshold de speed check (~80 studs/s)
+mult = math.clamp(mult, 1.5, 4.5)
 -- determinar tecla baseado na direção relativa à câmera
 local cam = Workspace.CurrentCamera
 local dashKey = Enum.KeyCode.W
@@ -2538,28 +2586,36 @@ end
 end)
 pcall(function()
 local vim = game:GetService("VirtualInputManager")
+-- anti-detect: timing variável imitando double-tap humano real
+local tapHold = 0.012 + math.random()*0.018
+local tapGap = 0.02 + math.random()*0.035
 -- primeiro tap
 vim:SendKeyEvent(true, dashKey, false, game)
-task.wait(0.015 + math.random()*0.015)
+task.wait(tapHold)
 vim:SendKeyEvent(false, dashKey, false, game)
-task.wait(0.025 + math.random()*0.025)
+task.wait(tapGap)
 -- segundo tap (ativa dash)
 vim:SendKeyEvent(true, dashKey, false, game)
-task.wait(0.01 + math.random()*0.01)
+task.wait(0.008 + math.random()*0.012)
 -- injeta momentum extra via BV com força proporcional + carry
 local forceMult = mult * (0.9 + math.random() * 0.2)
 -- carry: adicionar velocidade atual na mesma direção (momentum natural)
 local curVel = r.AssemblyLinearVelocity or Vector3.zero
-local carryBonus = math.clamp(dir:Dot(curVel.Unit) * curVel.Magnitude * 0.15, 0, 8)
+local carryMag = curVel.Magnitude > 0.1 and dir:Dot(curVel.Unit) * curVel.Magnitude * 0.15 or 0
+local carryBonus = math.clamp(carryMag, 0, 8)
 local bv = mkBV(r, {})
-bv.MaxForce = Vector3.new(5e4 + math.random()*2e4, 1.5e3, 5e4 + math.random()*2e4)
-bv.Velocity = dir * (16 * forceMult + carryBonus + math.random()*3) + Vector3.new(0, math.random()*1.5, 0)
+-- anti-detect: MaxForce reduzido para evitar picos irrealistas
+bv.MaxForce = Vector3.new(3e4 + math.random()*1.5e4, 1.2e3, 3e4 + math.random()*1.5e4)
+-- anti-detect: cap velocidade final em ~75 studs/s para ficar abaixo de speed checks
+local rawSpeed = 16 * forceMult + carryBonus + math.random()*2
+local cappedSpeed = math.min(rawSpeed, 75)
+bv.Velocity = dir * cappedSpeed + Vector3.new(0, math.random()*1.2, 0)
 -- duração proporcional à força (mais força = mais tempo, parece natural)
-local bvDur = math.clamp(0.1 + forceMult * 0.02, 0.1, 0.25) + math.random() * 0.05
+local bvDur = math.clamp(0.1 + forceMult * 0.02, 0.1, 0.22) + math.random() * 0.04
 task.delay(bvDur, function()
 pcall(function() bv:Destroy() end)
 end)
-task.wait(0.06 + math.random()*0.04)
+task.wait(0.05 + math.random()*0.04)
 vim:SendKeyEvent(false, dashKey, false, game)
 end)
 end
@@ -2568,7 +2624,16 @@ step = function()
 local r = root()
 if not r then return end
 local h = hum()
-if not h or h.MoveDirection.Magnitude < 0.1 then return end
+if not h or h.Health <= 0 or h.MoveDirection.Magnitude < 0.1 then return end
+-- anti-detect: pausa aleatória a cada 5-9 dashes (simula jogador normal)
+if not Z._dashBurst then Z._dashBurst = 0; Z._dashPause = 0 end
+if os.clock() < Z._dashPause then return end
+Z._dashBurst = Z._dashBurst + 1
+if Z._dashBurst > (5 + math.random(4)) then
+Z._dashBurst = 0
+Z._dashPause = os.clock() + 0.8 + math.random() * 1.2
+return
+end
 dashBug(h.MoveDirection.Unit, CFG.DashMult or 3.5)
 end }
 local cool = setmetatable({}, { __mode = "k" })
@@ -2968,7 +3033,8 @@ Z.why(id, "nenhuma vaca encontrada (nomes: " .. table.concat(CFG.CowNames, ", ")
 Z.farm.cowAt = 0; Z.farm.waitS(id, 1.5)
 return false
 end
-local w = Z.farm.watch(CFG.DropBone, {}, root(cow).Position)
+local cowR = root(cow); if not cowR then return false end
+local w = Z.farm.watch(CFG.DropBone, {}, cowR.Position)
 local t0 = os.clock()
 while Z.farm.live(id) and cow.Parent and alive(cow) and root(cow) and os.clock() - t0 < 60 do
 attack(cow)
@@ -3196,8 +3262,11 @@ local ok, nm = pcall(CFG.EyeOf, p)
 if ok and nm then
 local _, _, rk = Z.eyeStatus(tostring(nm))
 if rk then
-local d = (root(p.Character).Position - r.Position).Magnitude
+local pcr = root(p.Character)
+if pcr then
+local d = (pcr.Position - r.Position).Magnitude
 if not pr or rk < pr or (rk == pr and d < pd) then pl, pr, pd = p.Character, rk, d end
+end
 end
 end
 end
@@ -3360,8 +3429,9 @@ return
 end
 if hunt.state == "kill" then
 local c = p.Character
-if c and alive(c) and root(c) then
-hunt.last = root(c).Position
+local rc = c and alive(c) and root(c)
+if rc then
+hunt.last = rc.Position
 attack(c)
 if not hunt.mode then hunt.mode = true; Mode.press() end
 if CFG.JutsuSpam and #CFG.JutsuKeys > 0 then
@@ -3657,6 +3727,15 @@ step = Genes.step }
 end
 local Lighting = game:GetService("Lighting")
 local conns = {}
+-- PlayerRemoving cleanup: limpa ESP imediatamente quando jogador sai
+conns[#conns + 1] = Players.PlayerRemoving:Connect(function(p)
+pcall(function()
+if esp[p] then
+pcall(function() esp[p].hl:Destroy(); esp[p].bb:Destroy() end)
+esp[p] = nil
+end
+end)
+end)
 conns[#conns + 1] = LP.CharacterAdded:Connect(function(char)
 Mode.on = false
 -- limpa BodyForce residuais do personagem antigo
@@ -3696,7 +3775,7 @@ local h = c:FindFirstChildOfClass("Humanoid")
 if h and h.PlatformStand then h.PlatformStand = false end
 for _, d in ipairs(c:GetDescendants()) do
 if (d:IsA(_BV) or d:IsA(_BG) or d:IsA(_BP)) then
-d:Destroy()
+pcall(game.Destroy, d)
 end
 end
 end)
@@ -3730,7 +3809,7 @@ nc._collisionPulse = nc._collisionPulse + 1
 if nc._collisionPulse > (300 + math.random(200)) then
 nc._collisionPulse = 0
 local c0 = LP.Character; if c0 then
-for p in pairs(nc.orig or {}) do if p.Parent then p.CanCollide = true end end
+for p in pairs(nc.orig or {}) do pcall(function() if p.Parent then p.CanCollide = true end end) end
 task.delay(0.05 + math.random()*0.03, function()
 local c1 = LP.Character; if not c1 then return end
 for _, p in ipairs(c1:GetDescendants()) do
@@ -3748,7 +3827,7 @@ end)
 end,
 stop = function()
 if nc.c then nc.c:Disconnect(); nc.c = nil end
-for p in pairs(nc.orig or {}) do if p.Parent then p.CanCollide = true end end
+for p in pairs(nc.orig or {}) do pcall(function() if p.Parent then p.CanCollide = true end end) end
 nc.orig = nil
 end }
 local sp = {}
@@ -3940,14 +4019,18 @@ o = { hl = hl, bb = bb, tl = tl, tl2 = tl2, nhpF = nhpF }; nesp[m] = o
 end
 local col = isBoss and Color3.fromRGB(255, 140, 0) or Color3.fromRGB(255, 220, 60)
 local h = hum(m)
-local dist = me and math.floor((root(m).Position - me.Position).Magnitude) or 0
+local _rm = root(m)
+if not _rm then nesp[m] = nil; pcall(function() o.hl:Destroy(); o.bb:Destroy() end); continue end
+local dist = me and math.floor((_rm.Position - me.Position).Magnitude) or 0
 local shown = bl and (bl .. ((m.Name ~= bl and bk ~= "unknown" and bk ~= "boss") and (" (" .. m.Name .. ")") or (bk == "unknown" and (" " .. m.Name) or ""))) or m.Name
 local frac = h and math.clamp(h.Health / math.max(h.MaxHealth, 1), 0, 1) or 1
 o.nhpF.Size = UDim2.fromScale(frac, 1)
 o.nhpF.BackgroundColor3 = Color3.fromHSV(frac * 0.33, 0.9, 1)
+-- atualiza adornee do billboard para root atual
+pcall(function() o.bb.Adornee = _rm end)
 if isBoss then
 col = Color3.fromHSV(frac * 0.33, 0.9, 1)
-o.hl.FillTransparency = 0.4 + 0.25 * math.sin(os.clock() * 2.5)
+if o.hl then local _tb = os.clock(); o.hl.FillTransparency = 0.42 + 0.18 * math.sin(_tb * 2.1) + 0.06 * math.cos(_tb * 4.7) end
 o.bb.Size = UDim2.fromOffset(440, 95)
 local phase = frac > 0.66 and "FASE 1" or (frac > 0.33 and "⚡FASE 2" or "🔥FASE 3")
 local dps = ""
@@ -3963,25 +4046,25 @@ end
 end
 local fighters = 0
 pcall(function()
-local bpos = root(m).Position
+local bpos = _rm.Position
 for _, p in ipairs(Players:GetPlayers()) do
-if p ~= LP and p.Character and root(p.Character) then
-if (root(p.Character).Position - bpos).Magnitude < 40 then fighters = fighters + 1 end
+if p ~= LP and p.Character then
+local rpc = root(p.Character)
+if rpc and (rpc.Position - bpos).Magnitude < 40 then fighters = fighters + 1 end
 end
 end
 end)
 local fightTxt = fighters > 0 and (" 👥" .. fighters) or ""
 o.tl.Text = "💀 BOSS " .. shown .. " [" .. phase .. "]" .. fightTxt
 o.tl2.Text = string.format("%d%% (%d/%d)%s | %dm %s", math.floor(frac * 100), h and math.floor(h.Health) or 0,
-h and math.floor(h.MaxHealth) or 0, dps, dist, Z.dirText(me, root(m).Position))
+h and math.floor(h.MaxHealth) or 0, dps, dist, Z.dirText(me, _rm.Position))
 else
-o.hl.FillTransparency = 0.75
+if o.hl then o.hl.FillTransparency = 0.75 end
 o.bb.Size = UDim2.fromOffset(280, 50)
 o.tl.Text = shown
-o.tl2.Text = string.format("[%d] %dm %s", h and math.floor(h.Health) or 0, dist, Z.dirText(me, root(m).Position))
+o.tl2.Text = string.format("[%d] %dm %s", h and math.floor(h.Health) or 0, dist, Z.dirText(me, _rm.Position))
 end
-o.hl.Enabled = isBoss or dist <= 500
-if o.hl.Enabled then o.hl.OutlineColor = col end
+if o.hl then o.hl.Enabled = isBoss or dist <= 500; if o.hl.Enabled then o.hl.OutlineColor = col end end
 o.tl.TextColor3 = col; o.tl2.TextColor3 = isBoss and col or Color3.fromRGB(190, 190, 190)
 o.bb.Enabled = isBoss or dist <= 500
 end
@@ -4183,8 +4266,8 @@ return Enum.HumanoidStateType.Running
 end
 return st
 end
--- anti-detect: block ChangeState to Freefall/Physics detection
-if m == "ChangeState" and typeof(self) == "Instance" and self:IsA("Humanoid") and (checkcaller and checkcaller()) then
+-- anti-detect: block ChangeState to Freefall/Physics detection (from AC scripts)
+if m == "ChangeState" and typeof(self) == "Instance" and self:IsA("Humanoid") and not (checkcaller and checkcaller()) then
 local args = {...}
 local newState = args[1]
 if newState == Enum.HumanoidStateType.Physics or newState == Enum.HumanoidStateType.Freefall then
@@ -4252,8 +4335,8 @@ end
 end)
 if _blocked then return nil end
 end
--- Anti-detect: per-remote rate limiting + global burst prevention
-if (m == "FireServer" or m == "InvokeServer") and not (checkcaller and checkcaller()) then
+-- Anti-detect: per-remote rate limiting + global burst prevention (throttle OUR calls)
+if (m == "FireServer" or m == "InvokeServer") and (checkcaller and checkcaller()) then
 local _now = os.clock()
 if not Z._remoteRates then Z._remoteRates = setmetatable({}, {__mode="k"}); Z._lastRemote = 0; Z._remoteGlobal = 0; Z._remoteGlobalT = _now end
 -- per-remote throttle
@@ -4279,17 +4362,7 @@ task.wait(math.random() * 0.008 + 0.002)
 end
 Z._lastRemote = os.clock()
 end
--- Silent aim: redireciona Hit/Target dos remotes de ataque para o alvo do aimbot
-if (m == "FireServer" or m == "InvokeServer") and not (checkcaller and checkcaller()) and Guide.on and Guide.active() then
-local args = table.pack(...)
-local changed = false
-pcall(function()
-changed = Guide.rewrite(args)
-end)
-if changed then
-return old(self, table.unpack(args, 1, args.n))
-end
-end
+-- Silent aim handled below (Guide.rewrite single pass)
 if (logOn or learning) and (m == "FireServer" or m == "InvokeServer") and not (checkcaller and checkcaller()) then
 local args = table.pack(...)
 pcall(function()
@@ -4331,10 +4404,11 @@ local v, t = tpl[i], typeof(tpl[i])
 if t == "Instance" then
 if v:IsA("Model") and v ~= LP.Character and v:FindFirstChildOfClass("Humanoid") then out[i] = target
 elseif v:IsA("BasePart") and not (LP.Character and v:IsDescendantOf(LP.Character)) then
-out[i] = target:FindFirstChild(v.Name) or root(target)
+local rt = root(target)
+out[i] = target:FindFirstChild(v.Name) or rt or v
 else out[i] = v end
-elseif t == "Vector3" then out[i] = root(target).Position
-elseif t == "CFrame" then out[i] = root(target).CFrame
+elseif t == "Vector3" then local rt = root(target); out[i] = rt and rt.Position or v
+elseif t == "CFrame" then local rt = root(target); out[i] = rt and rt.CFrame or v
 else out[i] = v end
 end
 return table.unpack(out, 1, tpl.n)
@@ -4596,7 +4670,7 @@ function UG.release()
 if not ug.on then return end
 ug.on = false
 if ug.hb then ug.hb:Disconnect(); ug.hb = nil end
-if ug.bv then ug.bv:Destroy(); ug.bv = nil end
+pcall(function() if ug.bv then ug.bv:Destroy() end end); ug.bv = nil
 if not ug.noclipWas then setFeature(byId.noclip, false) end
 local r = root()
 if r and ug.surf then r.CFrame = ug.surf end
@@ -4673,8 +4747,9 @@ end
 return true
 end
 local st = Guide.stick
-if q == "" and CFG.AimSticky and st and st.Parent and alive(st) and root(st)
-and (root(st).Position - r.Position).Magnitude <= CFG.GuideRange and passes(st, root(st)) then
+local _rst = st and root(st)
+if q == "" and CFG.AimSticky and st and st.Parent and alive(st) and _rst
+and (_rst.Position - r.Position).Magnitude <= CFG.GuideRange and passes(st, _rst) then
 return st
 end
 local best, bs
@@ -4793,16 +4868,19 @@ end
 -- hide abnormal velocity from anticheat scans
 if typeof(self) == "Instance" and self:IsA("BasePart") and (k == "AssemblyLinearVelocity" or k == "Velocity") then
 local v = oldIdx(self, k)
-if v.Magnitude > 80 then
-return Vector3.new(v.X * 0.1, v.Y * 0.1, v.Z * 0.1)
+if v.Magnitude > 55 then
+-- clamp to ~50 studs/s direction preserved (not reduce to near-zero)
+local scale = 50 / v.Magnitude
+return Vector3.new(v.X * scale, math.clamp(v.Y * scale, -20, 20), v.Z * scale)
 end
 end
 -- spoof Humanoid properties to default values
 if typeof(self) == "Instance" and self:IsA("Humanoid") then
 if k == "WalkSpeed" then local v = oldIdx(self, k); if v > 18 then return 16 end end
 if k == "JumpPower" or k == "JumpHeight" then local v = oldIdx(self, k); if v > 55 then return 50 end end
-if k == "PlatformStand" or k == "AutoRotate" then return k == "AutoRotate" and true or false end
-if k == "FloorMaterial" then return Enum.Material.Grass end
+if k == "AutoRotate" then return true end
+if k == "PlatformStand" then local v = oldIdx(self, k); if v == true then return false end; return v end
+if k == "FloorMaterial" then local v = oldIdx(self, k); if v == Enum.Material.Air then return Enum.Material.Grass end; return v end
 if k == "MoveDirection" then return oldIdx(self, k) end
 if k == "SeatPart" or k == "Sit" then return oldIdx(self, k) end
 -- anti-detect: spoof FreeFalling state when flying
@@ -4819,7 +4897,10 @@ if typeof(self) == "Instance" and self:IsA("BasePart") then
 if k == "Anchored" and self.Name == "HumanoidRootPart" then return false end
 if k == "AssemblyAngularVelocity" and self.Name == "HumanoidRootPart" then
 local v = oldIdx(self, k)
-if v.Magnitude > 12 then return Vector3.new(v.X * 0.15, v.Y * 0.15, v.Z * 0.15) end
+if v.Magnitude > 10 then
+local scale = 8 / v.Magnitude
+return Vector3.new(v.X * scale, v.Y * scale, v.Z * scale)
+end
 end
 if k == "CanCollide" and self.Name == "HumanoidRootPart" then return true end
 -- anti-detect: spoof NetworkOwnership check
@@ -5848,7 +5929,7 @@ Z.layout(c, 3)
 return c
 end
 local function fillList(c, entries)
-for _, ch in ipairs(c:GetChildren()) do if ch:IsA("TextButton") or ch:IsA("Frame") then ch:Destroy() end end
+for _, ch in ipairs(c:GetChildren()) do if ch:IsA("TextButton") or ch:IsA("Frame") then pcall(game.Destroy, ch) end end
 for _, e in ipairs(entries) do
 if e.text2 then
 local row = mk("Frame", { Size = UDim2.new(1, -6, 0, 32), BackgroundTransparency = 1 }, c)
@@ -6160,7 +6241,7 @@ pInfo = pInfo .. "\nVila: " .. vila .. " | Idade: " .. age
 pInfo = pInfo .. "\nHP: " .. hp .. "/" .. maxhp .. " (" .. math.floor(hf * 100) .. "%)"
 pInfo = pInfo .. "\nOlhos: " .. table.concat(parts, " | ")
 if weapon ~= "" then pInfo = pInfo .. "\nArma: " .. weapon:sub(4) end
-if dist then pInfo = pInfo .. "\nDist: " .. dist .. "m " .. Z.dirText(me, root(p.Character).Position) end
+if dist then local _rpc = root(p.Character); if _rpc then pInfo = pInfo .. "\nDist: " .. dist .. "m " .. Z.dirText(me, _rpc.Position) end end
 note(pInfo)
 end, text2 = "TP", cb2 = function() tpToPlayer(p) end }
 end
@@ -6875,7 +6956,7 @@ for _, c in ipairs(conns) do c:Disconnect() end
 local cam, h = Workspace.CurrentCamera, hum()
 if cam and h then cam.CameraSubject = h end
 toastFn = nil
-gui:Destroy()
+pcall(game.Destroy, gui)
 end
 local function panic()
 for _, f in ipairs(features) do pcall(setFeature, f, false); f.request_off = false end
